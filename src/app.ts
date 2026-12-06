@@ -1,21 +1,22 @@
 import express, { type ErrorRequestHandler, type Express } from 'express';
 import type { Config } from './config.ts';
 import type { DB } from './db/index.ts';
+import { AppError } from './errors.ts';
 
 export interface AppDeps {
   db: DB;
-  config?: Config;
+  config: Config;
 }
 
 interface HttpError extends Error {
   status?: number;
-  statusCode?: number;
   type?: string;
 }
 
 export function createApp({ db }: AppDeps): Express {
   const app = express();
-  app.use(express.json());
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '100kb' }));
 
   app.get('/', (_req, res) => {
     res.json({ message: 'Hello, World!' });
@@ -26,16 +27,31 @@ export function createApp({ db }: AppDeps): Express {
     res.json({ status: 'ok', database: 'ok' });
   });
 
-  app.use((req, res) => {
-    res.status(404).json({ error: { code: 'NOT_FOUND', message: `Route ${req.method} ${req.path} not found` } });
+  app.use((req, _res, next) => {
+    next(new AppError('NOT_FOUND', `Route ${req.method} ${req.path} not found`));
   });
 
-  const errorHandler: ErrorRequestHandler = (err: HttpError, _req, res, _next) => {
-    const status = err.status ?? err.statusCode ?? 500;
-    const code =
-      status === 400 && err.type === 'entity.parse.failed' ? 'INVALID_JSON' : status >= 500 ? 'INTERNAL_ERROR' : 'BAD_REQUEST';
-    if (status >= 500) console.error(err);
-    res.status(status).json({ error: { code, message: status >= 500 ? 'Internal server error' : err.message } });
+  const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, _next) => {
+    let appError: AppError;
+    if (err instanceof AppError) {
+      appError = err;
+    } else if ((err as HttpError).type === 'entity.parse.failed') {
+      appError = new AppError('INVALID_JSON', 'Request body is not valid JSON');
+    } else if ((err as HttpError).status === 413) {
+      appError = new AppError('VALIDATION_ERROR', 'Request body is too large', { field: null });
+    } else {
+      console.error(err);
+      appError = new AppError('INTERNAL_ERROR', 'Internal server error');
+    }
+
+    if (appError.code === 'SERVICE_BUSY') res.set('Retry-After', '1');
+    res.status(appError.status).json({
+      error: {
+        code: appError.code,
+        message: appError.message,
+        ...(appError.details ? { details: appError.details } : {}),
+      },
+    });
   };
   app.use(errorHandler);
 
