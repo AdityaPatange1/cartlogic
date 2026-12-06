@@ -2,7 +2,7 @@ import { Router } from 'express';
 import type { DB } from '../db/index.ts';
 import { addItem, createCart, getCart, removeItem, updateItem } from '../services/carts.ts';
 import { checkout } from '../services/checkout.ts';
-import { parseBody, requireQuantity, requireString } from '../validation.ts';
+import { optionalString, parseBody, requireQuantity, requireString } from '../validation.ts';
 
 export function cartRoutes(db: DB): Router {
   const router = Router();
@@ -38,8 +38,8 @@ export function cartRoutes(db: DB): Router {
    * earlier, equivalent request: safe to retry after a timeout.
    */
   router.post('/:cartId/checkout', (req, res) => {
-    parseBody(req.body, [], { optional: true });
-    const { order, replayed } = checkout(db, req.params.cartId);
+    const body = parseBody(req.body, ['couponCode'], { optional: true });
+    const { order, replayed } = checkout(db, req.params.cartId, { couponCode: optionalString(body, 'couponCode') });
     res.set('Idempotent-Replayed', String(replayed));
     res.status(replayed ? 200 : 201).location(`/orders/${order.id}`).json(order);
   });
