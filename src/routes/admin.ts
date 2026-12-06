@@ -5,6 +5,7 @@ import { AppError } from '../errors.ts';
 import { generateCoupon, listCoupons } from '../services/coupons.ts';
 import { listOrders } from '../services/orders.ts';
 import { updateProduct } from '../services/products.ts';
+import { salesReport } from '../services/reports.ts';
 import { optionalNonNegativeInt, parseBody } from '../validation.ts';
 
 /**
@@ -36,6 +37,11 @@ export function adminRoutes(db: DB, config: Config): Router {
 
   router.get('/orders', (_req, res) => {
     res.json({ orders: listOrders(db) });
+  });
+
+  /** Read-only sales, discount and coupon summary. */
+  router.get('/report', (_req, res) => {
+    res.json(salesReport(db, config.coupon));
   });
 
   return router;
