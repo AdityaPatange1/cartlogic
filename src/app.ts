@@ -3,6 +3,7 @@ import type { Config } from './config.ts';
 import type { DB } from './db/index.ts';
 import { AppError } from './errors.ts';
 import { adminRoutes } from './routes/admin.ts';
+import { cartRoutes } from './routes/carts.ts';
 import { productRoutes } from './routes/products.ts';
 
 export interface AppDeps {
@@ -30,6 +31,7 @@ export function createApp({ db, config }: AppDeps): Express {
   });
 
   app.use('/products', productRoutes(db));
+  app.use('/carts', cartRoutes(db));
   app.use('/admin', adminRoutes(db, config));
 
   app.use((req, _res, next) => {

@@ -1,0 +1,35 @@
+import { Router } from 'express';
+import type { DB } from '../db/index.ts';
+import { addItem, createCart, getCart, removeItem, updateItem } from '../services/carts.ts';
+import { parseBody, requireQuantity, requireString } from '../validation.ts';
+
+export function cartRoutes(db: DB): Router {
+  const router = Router();
+
+  router.post('/', (req, res) => {
+    parseBody(req.body, [], { optional: true });
+    res.status(201).json(createCart(db));
+  });
+
+  router.get('/:cartId', (req, res) => {
+    res.json(getCart(db, req.params.cartId));
+  });
+
+  router.post('/:cartId/items', (req, res) => {
+    const body = parseBody(req.body, ['productId', 'quantity']);
+    const productId = requireString(body, 'productId');
+    const quantity = requireQuantity(body);
+    res.status(201).json(addItem(db, req.params.cartId, productId, quantity));
+  });
+
+  router.patch('/:cartId/items/:productId', (req, res) => {
+    const body = parseBody(req.body, ['quantity']);
+    res.json(updateItem(db, req.params.cartId, req.params.productId, requireQuantity(body)));
+  });
+
+  router.delete('/:cartId/items/:productId', (req, res) => {
+    res.json(removeItem(db, req.params.cartId, req.params.productId));
+  });
+
+  return router;
+}
