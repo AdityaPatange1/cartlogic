@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { Config } from '../config.ts';
 import type { DB } from '../db/index.ts';
 import { AppError } from '../errors.ts';
+import { listOrders } from '../services/orders.ts';
 import { updateProduct } from '../services/products.ts';
 import { optionalNonNegativeInt, parseBody } from '../validation.ts';
 
@@ -20,6 +21,10 @@ export function adminRoutes(db: DB, _config: Config): Router {
       throw new AppError('VALIDATION_ERROR', 'Provide priceCents and/or inventory', { field: null });
     }
     res.json(updateProduct(db, req.params.productId, { priceCents, inventory }));
+  });
+
+  router.get('/orders', (_req, res) => {
+    res.json({ orders: listOrders(db) });
   });
 
   return router;

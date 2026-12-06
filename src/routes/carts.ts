@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { DB } from '../db/index.ts';
 import { addItem, createCart, getCart, removeItem, updateItem } from '../services/carts.ts';
+import { checkout } from '../services/checkout.ts';
 import { parseBody, requireQuantity, requireString } from '../validation.ts';
 
 export function cartRoutes(db: DB): Router {
@@ -29,6 +30,18 @@ export function cartRoutes(db: DB): Router {
 
   router.delete('/:cartId/items/:productId', (req, res) => {
     res.json(removeItem(db, req.params.cartId, req.params.productId));
+  });
+
+  /**
+   * 201 + order when this request placed the order.
+   * 200 + the same order (Idempotent-Replayed: true) when the cart was already checked out by an
+   * earlier, equivalent request: safe to retry after a timeout.
+   */
+  router.post('/:cartId/checkout', (req, res) => {
+    parseBody(req.body, [], { optional: true });
+    const { order, replayed } = checkout(db, req.params.cartId);
+    res.set('Idempotent-Replayed', String(replayed));
+    res.status(replayed ? 200 : 201).location(`/orders/${order.id}`).json(order);
   });
 
   return router;
