@@ -1,6 +1,6 @@
 import express from 'express';
 
-export function createApp() {
+export function createApp({ db }) {
   const app = express();
   app.use(express.json());
 
@@ -9,7 +9,8 @@ export function createApp() {
   });
 
   app.get('/health', (req, res) => {
-    res.json({ status: 'ok' });
+    db.prepare('SELECT 1').get();
+    res.json({ status: 'ok', database: 'ok' });
   });
 
   app.use((req, res) => {
