@@ -6,7 +6,7 @@ repository. [`CLAUDE.md`](./CLAUDE.md) has the full project context. The origina
 
 ## What this is
 
-A Node.js/Express + SQLite backend for ecommerce checkout with an "every *n*th order earns an *x*%
+A TypeScript (Node.js 26 LTS) Express + SQLite backend for ecommerce checkout with an "every *n*th order earns an *x*%
 coupon" reward. The evaluation focuses on **correctness under retries and concurrency**, not CRUD
 volume.
 
@@ -14,25 +14,30 @@ volume.
 
 ```bash
 npm install
-npm run dev            # hot-reloading dev server (node --watch), http://localhost:3000
-npm start              # production-style start
-npm test               # vitest run (must pass before every commit)
-npm run test:coverage
+npm run dev            # hot-reloading dev server running src/*.ts directly, http://localhost:3000
+npm run typecheck      # tsc --noEmit
+npm run build          # compile src/ → dist/
+npm start              # run dist/server.js
+npm test               # vitest run
+npm run check          # typecheck + build + test (must pass before every commit)
 ```
 
-Config is read from env vars (`PORT`, `DATABASE_PATH`, `COUPON_NTH_ORDER`, `COUPON_DISCOUNT_PERCENT`).
+Use Node.js 26 LTS (`nvm use` reads `.nvmrc`). Config is read from env vars (`PORT`, `DATABASE_PATH`, `COUPON_NTH_ORDER`, `COUPON_DISCOUNT_PERCENT`).
 See `.env.example`.
 
 ## Code map
 
-- `src/app.js`: `createApp({ db, config })`, the Express factory. No side effects, no `listen`.
-- `src/server.js`: process entrypoint.
-- `src/config.js`: env parsing.
-- `src/db/`: `openDatabase()`, migration runner, and `migrations/NNN_name.sql`.
+- `src/app.ts`: `createApp({ db, config })`, the Express factory. No side effects, no `listen`.
+- `src/server.ts`: process entrypoint.
+- `src/config.ts`: typed env parsing.
+- `src/db/`: `openDatabase()` and the migration runner.
+- `migrations/`: `NNN_name.sql` files (repo root, shared by `src/` and `dist/`).
 - `test/`: Vitest + Supertest. `buildTestApp()` gives an isolated in-memory database.
 
 ## Rules
 
+0. **TypeScript, strict.** Import relative modules with `.ts` extensions, use `import type` for
+   types, and use only erasable syntax (no `enum`, `namespace` or parameter properties). No `any`.
 1. **Money is integer minor units (cents).** No floating-point arithmetic on money.
 2. **Multi-row state changes run in one immediate transaction** (`db.transaction(fn).immediate()`).
    Re-validate stock and coupon state inside the transaction. Prefer conditional `UPDATE ... WHERE`

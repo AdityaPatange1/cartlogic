@@ -16,17 +16,20 @@ solution over broad feature coverage, and record what was deferred in `DECISIONS
 
 ## Stack and commands
 
-- Node.js ≥ 22 (ES modules, `"type": "module"`), Express 5
+- **TypeScript 7** (strict) on **Node.js 26 LTS "Lithium"** (≥ 26.13.0, `.nvmrc` = `lts/lithium`), ES modules, Express 5
 - SQLite through `better-sqlite3` (synchronous API, WAL mode)
 - Vitest + Supertest for tests
 
 ```bash
 npm install            # install deps (builds better-sqlite3 natively)
-npm run dev            # start with hot reload (node --watch)
-npm start              # start without reload
+npm run dev            # run src/*.ts directly with hot reload (node --watch + native type stripping)
+npm run typecheck      # tsc --noEmit over src, test and vitest config
+npm run build          # tsc -p tsconfig.build.json → dist/
+npm start              # run compiled dist/server.js
 npm test               # run the test suite once
 npm run test:watch     # vitest in watch mode
 npm run test:coverage  # coverage report (v8)
+npm run check          # typecheck + build + test (run before committing or pushing)
 ```
 
 Configuration comes from environment variables. See `.env.example`. A local `.env` is loaded
@@ -43,16 +46,16 @@ automatically if present.
 
 ```
 src/
-  app.js            # createApp({ db, config }): Express app factory (no listen)
-  server.js         # entrypoint: loads config, opens DB, listens, graceful shutdown
-  config.js         # env parsing and validation
+  app.ts            # createApp({ db, config }): Express app factory (no listen)
+  server.ts         # entrypoint: loads config, opens DB, listens, graceful shutdown
+  config.ts         # typed env parsing and validation
   db/
-    index.js        # openDatabase(path): pragmas + migrations
-    migrate.js      # applies src/db/migrations/NNN_name.sql in order, one transaction each
-    migrations/     # SQL migrations (add new files, never edit applied ones)
+    index.ts        # openDatabase(path): pragmas + migrations; exports the DB type
+    migrate.ts      # applies migrations/NNN_name.sql in order, one transaction each
+migrations/         # SQL migrations at repo root, so src/ and dist/ share one path
 test/
-  helpers.js        # buildTestApp(): app on a fresh :memory: database
-  *.test.js
+  helpers.ts        # buildTestApp(): app on a fresh :memory: database
+  *.test.ts
 ```
 
 Keep the app factory free of side effects so tests can build isolated instances. Put domain logic
@@ -93,6 +96,12 @@ Every change should keep these true. Tests should try to break them.
 
 ## Engineering conventions
 
+- **TypeScript**: strict mode with `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`.
+  Import relative modules with the `.ts` extension (`./app.ts`). tsc rewrites them to `.js` for
+  `dist/`. Use `import type` for type-only imports (`verbatimModuleSyntax`). Only erasable syntax is
+  allowed (`erasableSyntaxOnly`): no `enum`, `namespace` or constructor parameter properties. Use
+  union types or `as const` objects instead. This lets Node run the sources directly in dev. Type
+  SQLite rows explicitly with interfaces and avoid `any`.
 - **Money**: store and compute in integer minor units (cents). Never use floats for money. Define
   one rounding rule for percentage discounts (for example floor or round-half-up on cents) and use
   it everywhere. Document it.
@@ -130,7 +139,7 @@ Every change should keep these true. Tests should try to break them.
   checkouts concurrently with `Promise.all` for a product with limited stock, retry a checkout with
   the same idempotency key, or race two checkouts that use the same coupon. Then assert the
   invariants (stock, order count, coupon redemptions), not only status codes.
-- Run `npm test` before every commit. Do not commit with failing tests.
+- Run `npm run check` before every commit. Do not commit with type errors, a failing build or failing tests.
 
 ## Deliverables checklist
 
