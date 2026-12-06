@@ -1,10 +1,12 @@
+import type { Express } from 'express';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildTestApp } from './helpers.js';
+import type { DB } from '../src/db/index.ts';
+import { buildTestApp } from './helpers.ts';
 
 describe('app', () => {
-  let app;
-  let db;
+  let app: Express;
+  let db: DB;
 
   beforeEach(() => {
     ({ app, db } = buildTestApp());

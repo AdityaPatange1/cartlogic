@@ -3,11 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { runMigrations } from '../src/db/migrate.js';
+import { MIGRATIONS_DIR, runMigrations } from '../src/db/migrate.ts';
 
 describe('runMigrations', () => {
-  let dir;
-  let db;
+  let dir: string;
+  let db: Database.Database;
 
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cartlogic-migrations-'));
@@ -34,5 +34,10 @@ describe('runMigrations', () => {
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ok'").all();
     expect(tables).toEqual([]);
     expect(db.prepare('SELECT COUNT(*) FROM schema_migrations').pluck().get()).toBe(0);
+  });
+
+  it('resolves the top-level migrations directory', () => {
+    expect(MIGRATIONS_DIR).toBe(path.resolve(import.meta.dirname, '../migrations'));
+    expect(fs.existsSync(MIGRATIONS_DIR)).toBe(true);
   });
 });

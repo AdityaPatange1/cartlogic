@@ -1,14 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const MIGRATIONS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'migrations');
+import type { DB } from './index.ts';
 
 /**
- * Apply every `NNN_name.sql` file in src/db/migrations that has not been applied yet,
- * in filename order. Each migration runs in its own transaction.
+ * Migrations live in the top-level `migrations/` directory so the same relative path resolves
+ * from both `src/db/` (dev, tests) and `dist/db/` (compiled build).
  */
-export function runMigrations(db, dir = MIGRATIONS_DIR) {
+export const MIGRATIONS_DIR = path.resolve(import.meta.dirname, '../../migrations');
+
+/**
+ * Apply every `NNN_name.sql` file in the migrations directory that has not been applied yet,
+ * in filename order. Each migration runs in its own transaction. Returns the files applied.
+ */
+export function runMigrations(db: DB, dir: string = MIGRATIONS_DIR): string[] {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       name       TEXT PRIMARY KEY,
@@ -16,7 +20,7 @@ export function runMigrations(db, dir = MIGRATIONS_DIR) {
     )
   `);
 
-  const applied = new Set(db.prepare('SELECT name FROM schema_migrations').pluck().all());
+  const applied = new Set(db.prepare('SELECT name FROM schema_migrations').pluck().all() as string[]);
   const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort() : [];
   const record = db.prepare('INSERT INTO schema_migrations (name) VALUES (?)');
 

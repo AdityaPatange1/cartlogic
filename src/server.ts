@@ -1,6 +1,6 @@
-import { createApp } from './app.js';
-import { loadConfig } from './config.js';
-import { openDatabase } from './db/index.js';
+import { createApp } from './app.ts';
+import { loadConfig } from './config.ts';
+import { openDatabase } from './db/index.ts';
 
 const config = loadConfig();
 const db = openDatabase(config.databasePath);
@@ -10,7 +10,7 @@ const server = app.listen(config.port, () => {
   console.log(`cartlogic listening on http://localhost:${config.port}`);
 });
 
-function shutdown(signal) {
+function shutdown(signal: NodeJS.Signals): void {
   console.log(`${signal} received, shutting down`);
   server.close(() => {
     db.close();

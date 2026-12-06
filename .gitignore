@@ -27,3 +27,7 @@ npm-debug.log*
 .DS_Store
 .idea/
 .vscode/
+
+# Build output
+dist/
+*.tsbuildinfo
