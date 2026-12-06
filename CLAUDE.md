@@ -49,18 +49,44 @@ src/
   app.ts            # createApp({ db, config }): Express app factory (no listen)
   server.ts         # entrypoint: loads config, opens DB, listens, graceful shutdown
   config.ts         # typed env parsing and validation
+  errors.ts         # ERROR_STATUS (code → HTTP status), AppError, invariant()
+  money.ts          # integer-cent helpers, half-up percentDiscount
+  validation.ts     # strict body parsing (unknown fields rejected)
   db/
-    index.ts        # openDatabase(path): pragmas + migrations; exports the DB type
-    migrate.ts      # applies migrations/NNN_name.sql in order, one transaction each
-migrations/         # SQL migrations at repo root, so src/ and dist/ share one path
+    index.ts        # openDatabase(path): busy timeout, WAL (with retry), FKs, migrations
+    migrate.ts      # applies migrations/NNN_name.sql, one BEGIN IMMEDIATE tx each, race-safe
+    tx.ts           # writeTransaction (BEGIN IMMEDIATE; SQLITE_BUSY → 503), readTransaction
+  services/         # domain logic: products, carts, checkout, orders, coupons, reports
+  routes/           # thin routers: products, carts (incl. checkout), orders, admin
+migrations/         # 001 schema + constraints, 002 seed products (repo root; shared by src/ and dist/)
 test/
-  helpers.ts        # buildTestApp(): app on a fresh :memory: database
+  helpers.ts        # buildTestApp(couponOverrides): app on a fresh :memory: database
+  support/          # worker-thread harness: separate connections released from a barrier
   *.test.ts
+docs/API.md         # endpoint reference (keep in sync with routes)
+scripts/demo.sh     # executable API walkthrough
+DECISIONS.md        # design decisions (update when semantics change)
 ```
 
-Keep the app factory free of side effects so tests can build isolated instances. Put domain logic
-in plain modules (for example `src/domain/` or `src/services/`) that take a `db` handle, and keep
-route handlers thin: parse and validate, call the service, map the result or error to HTTP.
+Keep the app factory free of side effects so tests can build isolated instances. Domain logic
+lives in `src/services/`. Each service takes a `db` handle and owns its transaction via
+`writeTransaction`. Route handlers stay thin: parse and validate, call the service, respond.
+Throw `AppError` for client-facing failures, and add new codes to `ERROR_STATUS` and `docs/API.md`.
+
+## Chosen semantics (do not change without updating DECISIONS.md)
+
+- Checkout charges the **current** product price. The cart view shows live prices. No price locking.
+- Carts never reserve stock. Add/update fail fast if quantity > stock, and checkout re-validates and
+  rejects the whole cart (`INSUFFICIENT_INVENTORY`, every short line in `details.items`).
+- Adding a product already in the cart is `409 ITEM_ALREADY_IN_CART`. `PATCH` sets absolute quantities.
+- The **cart is the checkout idempotency key**: a repeat with the same coupon (or none) replays the
+  original order (`200`, `Idempotent-Replayed: true`). A different coupon gets `409 CART_ALREADY_CHECKED_OUT`.
+- No payment step: a successful checkout is payment success.
+- Milestones count **every** placed order. `POST /admin/coupons` rewards only the **latest**
+  reached milestone (`floor(orders / n) * n`). Older unrewarded milestones are forfeited. Coupons
+  snapshot `x`, are bearer codes, single-use, have no expiry, and allow one per order.
+- Discount = half-up `subtotal * x / 100`, capped at subtotal. Checkout validation order: cart →
+  empty → stock → coupon.
 
 ## Domain requirements (summary)
 
@@ -86,7 +112,7 @@ Every change should keep these true. Tests should try to break them.
 
 1. `inventory >= 0` for every product. Sold quantity never exceeds stock.
 2. One cart produces at most one order.
-3. A repeated checkout request (same idempotency key) returns the original outcome and has no new
+3. A repeated checkout of the same cart returns the original outcome and has no new
    side effects.
 4. A coupon has at most one redemption. A failed checkout never consumes a coupon.
 5. At most one coupon per milestone, and only for milestones that have been reached.
@@ -115,9 +141,9 @@ Every change should keep these true. Tests should try to break them.
   not rely on it alone. Write the logic so it stays correct with several processes sharing a
   database (locks, constraints, conditional updates). `DECISIONS.md` must explain the
   multi-instance story.
-- **Idempotency**: checkout accepts an `Idempotency-Key` header (or equivalent). Persist the key
-  together with the request fingerprint and the response, inside the same transaction as the order.
-  The same key with a different payload is a conflict error.
+- **Idempotency**: the cart is the idempotency key for checkout (see Chosen semantics), backed by
+  `UNIQUE(orders.cart_id)`. Any new non-idempotent operation needs its own retry story: a natural
+  key, a unique constraint, or a stored `Idempotency-Key`.
 - **Errors**: return JSON of the form `{ "error": { "code": "SCREAMING_SNAKE", "message": "...", "details"?: {} } }`.
   Use stable, distinguishable codes (for example `PRODUCT_NOT_FOUND`, `INVALID_QUANTITY`,
   `INSUFFICIENT_INVENTORY`, `CART_ALREADY_CHECKED_OUT`, `COUPON_INVALID`, `COUPON_ALREADY_REDEEMED`,
@@ -137,20 +163,20 @@ Every change should keep these true. Tests should try to break them.
   mode should have a test.
 - **Required**: at least one test that runs *competing or repeated* operations. Examples: fire N
   checkouts concurrently with `Promise.all` for a product with limited stock, retry a checkout with
-  the same idempotency key, or race two checkouts that use the same coupon. Then assert the
+  the same cart, or race two checkouts that use the same coupon. Then assert the
   invariants (stock, order count, coupon redemptions), not only status codes.
 - Run `npm run check` before every commit. Do not commit with type errors, a failing build or failing tests.
 
 ## Deliverables checklist
 
-- [ ] Working service with seed data/migrations and repeatable setup (`README.md`)
-- [ ] API documentation for every endpoint: request, response, status codes, error cases (`README.md` or OpenAPI)
-- [ ] Automated tests, including concurrency and retry scenarios
-- [ ] `DECISIONS.md`: invariants, ambiguities and chosen semantics, ≥ 5 decisions in the
+- [x] Working service with seed data/migrations and repeatable setup (`README.md`)
+- [x] API documentation for every endpoint: request, response, status codes, error cases (`README.md` or OpenAPI)
+- [x] Automated tests, including concurrency and retry scenarios
+- [x] `DECISIONS.md`: invariants, ambiguities and chosen semantics, ≥ 5 decisions in the
       *Context / Options / Choice / Why / Consequences* format, the transaction/concurrency/idempotency
       strategy, money and rounding rules, the error model, what was implemented vs deferred,
       multi-instance evolution, AI usage with a concrete correction example, and next two hours
-- [ ] Approximate time spent stated in the submission
+- [ ] Approximate time spent stated in the submission (placeholder at the top of `DECISIONS.md`)
 
 ## Git workflow
 

@@ -7,12 +7,29 @@ Customers create carts, add products and check out. After every *n*th successful
 discount coupon worth *x*% off becomes available. The service is built to stay correct when
 requests are **retried**, run **concurrently**, or **compete** for the same inventory or coupon.
 
-> **Status:** project scaffold. The Express server, SQLite persistence layer, migration runner and
-> test harness are in place. The domain features (products, carts, checkout, coupons, reporting) are
-> being built next. See the [Roadmap](#roadmap).
+| Document | What it covers |
+| -------- | -------------- |
+| [`DECISIONS.md`](./DECISIONS.md) | Invariants, chosen semantics, design decisions, concurrency/idempotency strategy, money rules, deferrals, scaling, AI usage |
+| [`docs/API.md`](./docs/API.md) | Every endpoint: requests, responses, status codes, error codes |
+| [`scripts/demo.sh`](./scripts/demo.sh) | Executable walkthrough of the whole API against a running server |
+| [`PROBLEM_STATEMENT.md`](./PROBLEM_STATEMENT.md) | The original brief |
 
-The full brief is in [`PROBLEM_STATEMENT.md`](./PROBLEM_STATEMENT.md). Design rationale will be
-recorded in `DECISIONS.md`.
+### Guarantees at a glance
+
+- **No overselling.** Checkout re-checks stock inside a lock-first (`BEGIN IMMEDIATE`) transaction,
+  and `CHECK (inventory >= 0)` backs it up.
+- **Retry-safe checkout.** The cart is the idempotency key. A repeated checkout returns the original
+  order (`200`, `Idempotent-Replayed: true`) and creates nothing new.
+- **Coupons are single-use and never lost.** Redemption is claimed inside the checkout transaction,
+  so a failed checkout rolls it back. Concurrent redeemers: exactly one wins.
+- **One coupon per milestone.** Every *n*th order unlocks a coupon for the latest milestone, generated
+  on admin request.
+- **Exact money.** Integer cents with half-up rounding. Totals can never go negative.
+- **Explainable orders.** Line items are snapshotted at checkout. Later product changes never alter an order.
+- **Reconciling, read-only report.** Computed from one consistent snapshot and self-checked.
+
+These hold across separate database connections, not just within one process. The test suite
+drives competing checkouts from worker threads, each with its own connection.
 
 ---
 
@@ -29,7 +46,7 @@ recorded in `DECISIONS.md`.
 - [Testing](#testing)
 - [API](#api)
 - [Error format](#error-format)
-- [Roadmap](#roadmap)
+- [Status](#status)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -120,15 +137,37 @@ Numeric values must be positive integers. The process refuses to start if they a
 ├── src/
 │   ├── app.ts              # createApp({ db, config }): Express app factory (no side effects)
 │   ├── server.ts           # Entrypoint: config → database → listen, graceful shutdown
-│   ├── config.ts           # Typed environment parsing and validation
-│   └── db/
-│       ├── index.ts        # openDatabase(): pragmas (WAL, FKs, busy timeout) + migrations
-│       └── migrate.ts      # Ordered, transactional SQL migration runner
-├── migrations/             # NNN_description.sql files (shared by src/ and dist/)
+│   ├── config.ts           # Typed environment parsing and validation (n, x, port, db path)
+│   ├── errors.ts           # Error codes → HTTP status, AppError, invariant()
+│   ├── money.ts            # Integer-cent arithmetic, half-up percentage discount
+│   ├── validation.ts       # Strict request body parsing (rejects unknown fields)
+│   ├── db/
+│   │   ├── index.ts        # openDatabase(): pragmas (WAL, FKs, busy timeout) + migrations
+│   │   ├── migrate.ts      # Ordered, concurrency-safe SQL migration runner
+│   │   └── tx.ts           # writeTransaction (BEGIN IMMEDIATE, busy → 503), readTransaction
+│   ├── services/           # Domain logic; each takes a db handle and owns its transactions
+│   │   ├── products.ts
+│   │   ├── carts.ts
+│   │   ├── checkout.ts     # Atomic, idempotent checkout + coupon redemption
+│   │   ├── orders.ts
+│   │   ├── coupons.ts      # Milestones and coupon generation
+│   │   └── reports.ts
+│   └── routes/             # Thin Express routers: parse → service → respond
+│       ├── products.ts, carts.ts, orders.ts
+│       └── admin.ts        # Everything administrative lives under /admin
+├── migrations/
+│   ├── 001_initial_schema.sql   # Tables + invariant-enforcing constraints
+│   └── 002_seed_products.sql    # Six products, one limited to 3 units
 ├── test/
-│   ├── helpers.ts          # buildTestApp(): isolated app on an in-memory database
-│   ├── app.test.ts         # HTTP-level tests
-│   └── migrate.test.ts     # Migration runner tests
+│   ├── helpers.ts               # buildTestApp(): isolated app on an in-memory database
+│   ├── support/                 # Worker-thread harness for multi-connection tests
+│   ├── concurrency.test.ts      # Races, retries, multi-connection contention, lock timeouts
+│   ├── checkout.test.ts, coupons.test.ts, carts.test.ts, products.test.ts, report.test.ts
+│   ├── schema.test.ts           # Database constraints reject invariant violations
+│   ├── money.test.ts, migrate.test.ts, app.test.ts
+├── docs/API.md                  # API reference
+├── scripts/demo.sh              # Executable API walkthrough
+├── DECISIONS.md
 ├── dist/                   # Compiled output (git-ignored)
 ├── tsconfig.json           # Strict type-check config (src + test, no emit)
 ├── tsconfig.build.json     # Build config (src → dist)
@@ -159,10 +198,12 @@ ports.
 - **Engine:** SQLite 3 via `better-sqlite3`.
 - **Pragmas:** `journal_mode=WAL` (readers do not block the writer), `foreign_keys=ON`,
   `busy_timeout=5000` (wait for the write lock instead of failing immediately).
-- **Migrations:** plain SQL files in the top-level `migrations/` directory, named `NNN_description.sql`
-  (for example `001_products.sql`). On startup, every file not yet recorded in the
-  `schema_migrations` table is applied in filename order, **each inside its own transaction**. A
-  failing migration is rolled back completely and is not recorded.
+- **Migrations:** plain SQL files in the top-level `migrations/` directory, named `NNN_description.sql`.
+  On startup, every file not yet recorded in the `schema_migrations` table is applied in filename
+  order, **each inside its own `BEGIN IMMEDIATE` transaction**, which re-checks whether another
+  instance applied it first. A failing migration is rolled back completely and is not recorded.
+- **Seed data:** `002_seed_products.sql` loads six products, including `limited-edition-print`
+  with only 3 units. To reset all state, delete `data/`.
 - **Rules:** migrations are append-only. Add a new file to change the schema and never edit one
   that has already been applied. Use `CHECK`, `UNIQUE` and foreign-key constraints so the database
   itself enforces invariants (for example `inventory >= 0`).
@@ -183,35 +224,48 @@ npm test
 - Tests use **Vitest** with **Supertest** for HTTP assertions.
 - `test/helpers.ts#buildTestApp()` returns `{ app, db }` backed by a fresh `:memory:` database, so
   tests never share state and never touch `data/`.
-- The suite targets business rules and failure modes, not raw coverage. As domain features land,
-  tests will cover **concurrent and repeated** operations: parallel checkouts against limited
-  stock, retried checkouts with the same idempotency key, and races for a single coupon. These tests
-  assert invariants (remaining stock, order count, coupon redemptions), not only status codes.
+- The suite targets business rules and failure modes, not raw coverage. Every test asserts
+  invariants (remaining stock, order count, coupon redemptions, cart state), not only status codes.
+- **`test/concurrency.test.ts`** covers competing and repeated operations at two levels:
+  - *Overlapping HTTP requests:* 10 simultaneous checkouts for the last 3 units, the same checkout
+    fired 8×, 6 carts racing for one coupon, and concurrent coupon generation.
+  - *Separate connections:* worker threads, each with its own SQLite connection to a shared
+    database file, released together from a barrier. They behave like separate app instances.
+    These tests found and now guard against two startup races (see `DECISIONS.md` §4).
+  - *Lock timeout:* a held write lock produces a retryable `503 SERVICE_BUSY`.
+- `test/schema.test.ts` proves the database itself rejects invariant-violating writes, and
+  `test/report.test.ts` reconciles the report against the order and coupon listings.
 
 ## API
 
-Implemented so far:
+Full reference with request and response bodies and every error case: **[`docs/API.md`](./docs/API.md)**.
 
-| Method | Path      | Description                         | Success |
-| ------ | --------- | ----------------------------------- | ------- |
-| GET    | `/`       | Hello world                         | `200 {"message":"Hello, World!"}` |
-| GET    | `/health` | Liveness + database connectivity    | `200 {"status":"ok","database":"ok"}` |
+| Method | Path | Description | Success |
+| ------ | ---- | ----------- | ------- |
+| GET    | `/products` | List the catalogue | 200 |
+| GET    | `/products/:productId` | One product | 200 |
+| POST   | `/carts` | Create an empty cart | 201 |
+| GET    | `/carts/:cartId` | View a cart with live prices, line totals, subtotal and stock flags | 200 |
+| POST   | `/carts/:cartId/items` | Add a product `{ productId, quantity }` | 201 |
+| PATCH  | `/carts/:cartId/items/:productId` | Set a line's quantity `{ quantity }` | 200 |
+| DELETE | `/carts/:cartId/items/:productId` | Remove a line | 200 |
+| POST   | `/carts/:cartId/checkout` | Place the order, optional `{ couponCode }`. Retry-safe | 201 (200 on replay) |
+| GET    | `/orders/:orderId` | Order snapshot | 200 |
+| POST   | `/admin/coupons` | **Admin:** generate the coupon for the latest unrewarded milestone | 201 |
+| GET    | `/admin/coupons` | **Admin:** list coupons and their status | 200 |
+| GET    | `/admin/orders` | **Admin:** list orders | 200 |
+| PATCH  | `/admin/products/:productId` | **Admin:** change price and/or inventory | 200 |
+| GET    | `/admin/report` | **Admin:** read-only sales, discount and coupon summary | 200 |
+| GET    | `/health` | Liveness + database connectivity | 200 |
 
-Planned surface (to be documented in full, with request and response bodies, status codes and
-error cases, as each endpoint is implemented):
+All `/admin/*` routes are administrative. Authentication is out of scope for this exercise.
 
-| Area      | Endpoint (planned)                         | Notes |
-| --------- | ------------------------------------------ | ----- |
-| Products  | `GET /products`                            | Seeded catalogue with price and inventory |
-| Carts     | `POST /carts`, `GET /carts/:id`            | Create and view, with line prices and totals |
-| Cart items| `POST /carts/:id/items`, `PATCH`/`DELETE /carts/:id/items/:productId` | Add, change quantity, remove |
-| Checkout  | `POST /carts/:id/checkout`                 | Optional coupon. Idempotent via `Idempotency-Key` header |
-| Orders    | `GET /orders/:id`                          | Immutable snapshot of purchased lines and totals |
-| Admin     | `POST /admin/coupons`                      | Generate a coupon for an eligible, unrewarded milestone |
-| Admin     | `GET /admin/report`                        | Read-only sales, discount and coupon summary |
+Try it end to end:
 
-All `/admin/*` routes are administrative operations. Authentication is out of scope for this
-exercise.
+```bash
+COUPON_NTH_ORDER=2 DATABASE_PATH=./data/demo.db npm run dev   # terminal 1
+./scripts/demo.sh                                              # terminal 2
+```
 
 ## Error format
 
@@ -220,34 +274,25 @@ Every error response has the same shape:
 ```json
 {
   "error": {
-    "code": "NOT_FOUND",
-    "message": "Route GET /nope not found"
+    "code": "INSUFFICIENT_INVENTORY",
+    "message": "Not enough inventory to fulfil the cart",
+    "details": { "items": [{ "productId": "limited-edition-print", "requested": 3, "available": 1 }] }
   }
 }
 ```
 
-`code` is a stable, machine-readable identifier that clients can branch on. `message` is
-human-readable. Some errors also carry a `details` object. Current codes:
+`code` is stable and machine-readable, and each code always maps to the same HTTP status (400
+malformed, 404 missing, 409 state conflict, 422 unprocessable, 503 retryable lock timeout).
+`details` carries code-specific context. The full catalogue is in
+[`docs/API.md`](./docs/API.md#error-format).
 
-| HTTP | Code             | When |
-| ---- | ---------------- | ---- |
-| 400  | `INVALID_JSON`   | Request body is not valid JSON |
-| 404  | `NOT_FOUND`      | Unknown route |
-| 500  | `INTERNAL_ERROR` | Unexpected server error (details are logged, never leaked) |
+## Status
 
-## Roadmap
-
-- [x] Express server with hot reload
-- [x] TypeScript on Node.js 26 LTS
-- [x] SQLite persistence with transactional migrations
-- [x] Vitest + Supertest harness on isolated in-memory databases
-- [ ] Product catalogue schema + seed data (≥ 5 products, one with limited stock)
-- [ ] Carts and cart items with validation
-- [ ] Idempotent, concurrency-safe checkout producing immutable orders
-- [ ] Coupon milestones, generation and single-use redemption
-- [ ] Admin reporting
-- [ ] Concurrency and retry test scenarios
-- [ ] `DECISIONS.md`
+All requirements in the brief are implemented: products and seed data, carts, idempotent and
+concurrency-safe checkout with coupons, immutable orders, admin coupon generation and reporting,
+API documentation, automated tests including concurrency and retry scenarios, and `DECISIONS.md`.
+Deliberately deferred items (authentication, payments, reservations, pagination and more) are
+listed with reasons in [`DECISIONS.md` §7](./DECISIONS.md#7-implemented-vs-deferred).
 
 ## Contributing
 

@@ -30,9 +30,20 @@ See `.env.example`.
 - `src/app.ts`: `createApp({ db, config })`, the Express factory. No side effects, no `listen`.
 - `src/server.ts`: process entrypoint.
 - `src/config.ts`: typed env parsing.
-- `src/db/`: `openDatabase()` and the migration runner.
+- `src/db/`: `openDatabase()`, the race-safe migration runner, and `writeTransaction`/`readTransaction`.
+- `src/services/`: domain logic (products, carts, checkout, orders, coupons, reports). Thin routers live in `src/routes/`.
+- `src/errors.ts`: error codes → HTTP status. `src/money.ts`: integer-cent math. `src/validation.ts`: strict body parsing.
 - `migrations/`: `NNN_name.sql` files (repo root, shared by `src/` and `dist/`).
 - `test/`: Vitest + Supertest. `buildTestApp()` gives an isolated in-memory database.
+  `test/support/` runs tasks in worker threads with separate connections for real contention tests.
+- `docs/API.md`, `DECISIONS.md`, `scripts/demo.sh`: keep these in sync with behaviour changes.
+
+## Chosen semantics
+
+See `CLAUDE.md` → "Chosen semantics" and `DECISIONS.md`. In short: charge the current price at
+checkout, no stock reservation, duplicate adds are 409, the cart is the checkout idempotency key,
+there is no payment step, every order counts toward milestones, and only the latest milestone can
+be rewarded.
 
 ## Rules
 
@@ -42,8 +53,8 @@ See `.env.example`.
 2. **Multi-row state changes run in one immediate transaction** (`db.transaction(fn).immediate()`).
    Re-validate stock and coupon state inside the transaction. Prefer conditional `UPDATE ... WHERE`
    plus unique/check constraints over read-then-write.
-3. **Checkout is idempotent** via an idempotency key stored atomically with the order. The same key
-   with a different payload is a conflict.
+3. **Checkout is idempotent with the cart as the key.** A repeat of a checked-out cart with the
+   same coupon replays the original order (200). A different coupon is `409 CART_ALREADY_CHECKED_OUT`.
 4. **Never oversell, never create a second order per cart, and never redeem a coupon twice or lose
    one to a failed checkout.**
 5. **Orders snapshot line items** (name, unit price, quantity, totals) so they stay explainable
