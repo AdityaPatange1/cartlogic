@@ -2,6 +2,8 @@ import express, { type ErrorRequestHandler, type Express } from 'express';
 import type { Config } from './config.ts';
 import type { DB } from './db/index.ts';
 import { AppError } from './errors.ts';
+import { adminRoutes } from './routes/admin.ts';
+import { productRoutes } from './routes/products.ts';
 
 export interface AppDeps {
   db: DB;
@@ -13,7 +15,7 @@ interface HttpError extends Error {
   type?: string;
 }
 
-export function createApp({ db }: AppDeps): Express {
+export function createApp({ db, config }: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '100kb' }));
@@ -26,6 +28,9 @@ export function createApp({ db }: AppDeps): Express {
     db.prepare('SELECT 1').get();
     res.json({ status: 'ok', database: 'ok' });
   });
+
+  app.use('/products', productRoutes(db));
+  app.use('/admin', adminRoutes(db, config));
 
   app.use((req, _res, next) => {
     next(new AppError('NOT_FOUND', `Route ${req.method} ${req.path} not found`));
