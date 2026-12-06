@@ -10,7 +10,11 @@ export const MIGRATIONS_DIR = path.resolve(import.meta.dirname, '../../migration
 
 /**
  * Apply every `NNN_name.sql` file in the migrations directory that has not been applied yet,
- * in filename order. Each migration runs in its own transaction. Returns the files applied.
+ * in filename order. Returns the files this call applied.
+ *
+ * Each migration runs in its own BEGIN IMMEDIATE transaction and re-checks `schema_migrations`
+ * after taking the write lock. Several processes can therefore start against the same database
+ * file at once: exactly one applies each migration, and the others wait and then skip it.
  */
 export function runMigrations(db: DB, dir: string = MIGRATIONS_DIR): string[] {
   db.exec(`
@@ -20,17 +24,20 @@ export function runMigrations(db: DB, dir: string = MIGRATIONS_DIR): string[] {
     )
   `);
 
-  const applied = new Set(db.prepare('SELECT name FROM schema_migrations').pluck().all() as string[]);
   const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort() : [];
+  const isApplied = db.prepare('SELECT 1 FROM schema_migrations WHERE name = ?');
   const record = db.prepare('INSERT INTO schema_migrations (name) VALUES (?)');
 
-  const pending = files.filter((f) => !applied.has(f));
-  for (const file of pending) {
+  const applied: string[] = [];
+  for (const file of files) {
+    if (isApplied.get(file)) continue; // cheap pre-check without taking the write lock
     const sql = fs.readFileSync(path.join(dir, file), 'utf8');
     db.transaction(() => {
+      if (isApplied.get(file)) return; // another process won the race
       db.exec(sql);
       record.run(file);
-    })();
+      applied.push(file);
+    }).immediate();
   }
-  return pending;
+  return applied;
 }
