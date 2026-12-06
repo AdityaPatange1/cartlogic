@@ -1,0 +1,153 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repository. The full brief is in
+[`PROBLEM_STATEMENT.md`](./PROBLEM_STATEMENT.md). Read it before making design decisions.
+
+## Project
+
+**cartlogic** is the backend for an ecommerce store's checkout and rewards service. Customers
+create carts, add products and check out. After every *n*th successfully placed order, a coupon
+worth *x*% off becomes available.
+
+The CRUD part is easy. What gets evaluated is **correctness under retries, concurrency and
+contention**: no overselling, no duplicate orders, no double-redeemed or lost coupons, and reports
+that reconcile. The brief sets a **4–6 hour** timebox. Prefer a small, coherent, well-reasoned
+solution over broad feature coverage, and record what was deferred in `DECISIONS.md`.
+
+## Stack and commands
+
+- Node.js ≥ 22 (ES modules, `"type": "module"`), Express 5
+- SQLite through `better-sqlite3` (synchronous API, WAL mode)
+- Vitest + Supertest for tests
+
+```bash
+npm install            # install deps (builds better-sqlite3 natively)
+npm run dev            # start with hot reload (node --watch)
+npm start              # start without reload
+npm test               # run the test suite once
+npm run test:watch     # vitest in watch mode
+npm run test:coverage  # coverage report (v8)
+```
+
+Configuration comes from environment variables. See `.env.example`. A local `.env` is loaded
+automatically if present.
+
+| Variable                  | Default               | Meaning                                  |
+| ------------------------- | --------------------- | ---------------------------------------- |
+| `PORT`                    | `3000`                | HTTP port                                |
+| `DATABASE_PATH`           | `./data/cartlogic.db` | SQLite file (`:memory:` for ephemeral)   |
+| `COUPON_NTH_ORDER`        | `5`                   | `n`: every nth successful order earns a coupon |
+| `COUPON_DISCOUNT_PERCENT` | `10`                  | `x`: coupon discount percentage          |
+
+## Layout
+
+```
+src/
+  app.js            # createApp({ db, config }): Express app factory (no listen)
+  server.js         # entrypoint: loads config, opens DB, listens, graceful shutdown
+  config.js         # env parsing and validation
+  db/
+    index.js        # openDatabase(path): pragmas + migrations
+    migrate.js      # applies src/db/migrations/NNN_name.sql in order, one transaction each
+    migrations/     # SQL migrations (add new files, never edit applied ones)
+test/
+  helpers.js        # buildTestApp(): app on a fresh :memory: database
+  *.test.js
+```
+
+Keep the app factory free of side effects so tests can build isolated instances. Put domain logic
+in plain modules (for example `src/domain/` or `src/services/`) that take a `db` handle, and keep
+route handlers thin: parse and validate, call the service, map the result or error to HTTP.
+
+## Domain requirements (summary)
+
+- **Products**: id, name, unit price, available inventory. Seed ≥ 5 products, including at least
+  one with limited stock.
+- **Carts**: create, add item, change quantity, remove item, view with prices and totals. Invalid
+  products or quantities must be rejected. A cart can be checked out **at most once**. The
+  behaviour when price or stock changes between add-to-cart and checkout must be decided and documented.
+- **Checkout → Order**: validates the cart and creates an order. Retries must not create a second
+  order or decrement inventory twice. Concurrent checkouts must not oversell. Orders snapshot
+  everything needed to explain their total, even if product data changes later.
+- **Coupons**: an admin requests generation. A coupon is generated only when an unrewarded
+  milestone (every *n*th order) has been reached, at most one per milestone. Each coupon is
+  redeemed at most once, is never consumed by a failed checkout, and is never redeemed by two
+  concurrent checkouts. The discount is deterministic, and a total never goes negative.
+- **Admin report**: quantity sold per product, gross revenue, total discounts, net revenue,
+  coupons generated/available/redeemed, and total successful orders. It must reconcile with the
+  stored orders and coupons and must be read-only.
+
+## Invariants to protect
+
+Every change should keep these true. Tests should try to break them.
+
+1. `inventory >= 0` for every product. Sold quantity never exceeds stock.
+2. One cart produces at most one order.
+3. A repeated checkout request (same idempotency key) returns the original outcome and has no new
+   side effects.
+4. A coupon has at most one redemption. A failed checkout never consumes a coupon.
+5. At most one coupon per milestone, and only for milestones that have been reached.
+6. `order.total = subtotal - discount`, with `0 <= discount <= subtotal`, all in integer minor units.
+7. Order lines are immutable snapshots (name, unit price, quantity, line total).
+8. Report figures equal aggregates over persisted orders and coupons. Reading a report never writes.
+
+## Engineering conventions
+
+- **Money**: store and compute in integer minor units (cents). Never use floats for money. Define
+  one rounding rule for percentage discounts (for example floor or round-half-up on cents) and use
+  it everywhere. Document it.
+- **Transactions**: every state change that touches several rows (checkout, coupon generation,
+  cart mutation) runs inside one SQLite transaction. Use `db.transaction(fn).immediate()` so the
+  write lock is taken up front. Re-check stock and coupon state inside the transaction, not before
+  it. Prefer conditional updates (`UPDATE ... SET qty = qty - ? WHERE id = ? AND qty >= ?`, then
+  check `changes`) and unique constraints over read-then-write.
+- **Concurrency note**: `better-sqlite3` is synchronous, so one Node process runs a transaction to
+  completion before handling the next request. That makes single-instance correctness easy, but do
+  not rely on it alone. Write the logic so it stays correct with several processes sharing a
+  database (locks, constraints, conditional updates). `DECISIONS.md` must explain the
+  multi-instance story.
+- **Idempotency**: checkout accepts an `Idempotency-Key` header (or equivalent). Persist the key
+  together with the request fingerprint and the response, inside the same transaction as the order.
+  The same key with a different payload is a conflict error.
+- **Errors**: return JSON of the form `{ "error": { "code": "SCREAMING_SNAKE", "message": "...", "details"?: {} } }`.
+  Use stable, distinguishable codes (for example `PRODUCT_NOT_FOUND`, `INVALID_QUANTITY`,
+  `INSUFFICIENT_INVENTORY`, `CART_ALREADY_CHECKED_OUT`, `COUPON_INVALID`, `COUPON_ALREADY_REDEEMED`,
+  `IDEMPOTENCY_KEY_REUSED`, `MILESTONE_NOT_REACHED`) with appropriate HTTP status codes
+  (400/404/409/422).
+- **Admin endpoints** live under `/admin/*`. Authentication is out of scope, but the boundary must
+  be clear.
+- **Migrations**: add a new numbered `.sql` file. Never edit a migration that has already been
+  applied. Use `CHECK` constraints for invariants SQLite can enforce (for example `inventory >= 0`,
+  `quantity > 0`).
+- Keep code focused and readable, in proportion to the timebox. No speculative abstractions.
+
+## Testing expectations
+
+- Every test uses `buildTestApp()` (a fresh `:memory:` database) for isolation.
+- Fewer, meaningful tests beat broad shallow coverage. Each important business rule and failure
+  mode should have a test.
+- **Required**: at least one test that runs *competing or repeated* operations. Examples: fire N
+  checkouts concurrently with `Promise.all` for a product with limited stock, retry a checkout with
+  the same idempotency key, or race two checkouts that use the same coupon. Then assert the
+  invariants (stock, order count, coupon redemptions), not only status codes.
+- Run `npm test` before every commit. Do not commit with failing tests.
+
+## Deliverables checklist
+
+- [ ] Working service with seed data/migrations and repeatable setup (`README.md`)
+- [ ] API documentation for every endpoint: request, response, status codes, error cases (`README.md` or OpenAPI)
+- [ ] Automated tests, including concurrency and retry scenarios
+- [ ] `DECISIONS.md`: invariants, ambiguities and chosen semantics, ≥ 5 decisions in the
+      *Context / Options / Choice / Why / Consequences* format, the transaction/concurrency/idempotency
+      strategy, money and rounding rules, the error model, what was implemented vs deferred,
+      multi-instance evolution, AI usage with a concrete correction example, and next two hours
+- [ ] Approximate time spent stated in the submission
+
+## Git workflow
+
+- Work on `main` and commit in small, meaningful increments using Conventional Commits
+  (`feat:`, `fix:`, `test:`, `docs:`, `chore:`, `refactor:`).
+- **All commits are authored and committed as `Aditya Patange <contact.adityapatange@gmail.com>`.**
+- **Never add `Co-Authored-By` trailers or any AI/Claude attribution** to commit messages, PR
+  descriptions or repository content.
+- Do not push unless asked.
