@@ -1,0 +1,2680 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "cartlogic API",
+    "version": "0.1.0",
+    "description": "Checkout and rewards service for an ecommerce store. Customers build carts and check out; every *n*th placed order makes an *x*% coupon available, generated on admin request.\n\n**Conventions**\n\n- **Money** is always integer minor units (cents) in fields ending in `Cents`; the currency is reported as `currency`.\n- **Errors** always use the `ErrorResponse` envelope. `error.code` is stable and each code maps to exactly one HTTP status; branch on the code, not the message. Unknown routes return `404 NOT_FOUND`.\n- **Request bodies are strict**: unknown fields are rejected with `400 VALIDATION_ERROR` rather than ignored.\n- **Retries**: checkout is idempotent per cart; `PATCH` sets absolute quantities; duplicate adds are rejected. `503 SERVICE_BUSY` is always safe to retry.\n- **Administrative operations** are everything under `/admin` (tag *Admin*, extension `x-administrative: true`). Authentication is out of scope for this exercise.",
+    "license": {
+      "name": "GPL-3.0-only",
+      "identifier": "GPL-3.0-only"
+    }
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "The server hosting this document"
+    },
+    {
+      "url": "http://localhost:3000",
+      "description": "Local development"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Products",
+      "description": "Catalogue."
+    },
+    {
+      "name": "Carts",
+      "description": "Build a cart. Prices are live; stock is not reserved."
+    },
+    {
+      "name": "Checkout",
+      "description": "Atomic, idempotent order placement with optional coupon."
+    },
+    {
+      "name": "Orders",
+      "description": "Immutable order snapshots."
+    },
+    {
+      "name": "Admin",
+      "description": "Administrative operations (coupons, catalogue changes, reporting)."
+    },
+    {
+      "name": "Meta",
+      "description": "Health and documentation."
+    }
+  ],
+  "components": {
+    "schemas": {
+      "CartId": {
+        "type": "string",
+        "format": "uuid",
+        "example": "16f82ac1-fa1e-48b4-b560-a6054a11a613"
+      },
+      "ProductId": {
+        "type": "string",
+        "example": "classic-tee"
+      },
+      "OrderId": {
+        "type": "string",
+        "format": "uuid",
+        "example": "ff9d6ccc-d173-420c-a0ab-06ee637cfd95"
+      },
+      "Hello": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "example": "Hello, World!"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "$ref": "#/components/schemas/ErrorCode"
+              },
+              "message": {
+                "type": "string",
+                "description": "Human-readable explanation. Do not parse."
+              },
+              "details": {
+                "type": "object",
+                "additionalProperties": {},
+                "description": "Code-specific, machine-readable context (see each operation)."
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "ErrorCode": {
+        "type": "string",
+        "enum": [
+          "INVALID_JSON",
+          "VALIDATION_ERROR",
+          "NOT_FOUND",
+          "PRODUCT_NOT_FOUND",
+          "CART_NOT_FOUND",
+          "CART_ITEM_NOT_FOUND",
+          "ORDER_NOT_FOUND",
+          "ITEM_ALREADY_IN_CART",
+          "CART_ALREADY_CHECKED_OUT",
+          "INSUFFICIENT_INVENTORY",
+          "COUPON_ALREADY_REDEEMED",
+          "MILESTONE_NOT_REACHED",
+          "MILESTONE_ALREADY_REWARDED",
+          "CART_EMPTY",
+          "COUPON_NOT_FOUND",
+          "INTERNAL_ERROR",
+          "SERVICE_BUSY"
+        ],
+        "description": "Stable, machine-readable error code. Each code always maps to the same HTTP status."
+      },
+      "Health": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          },
+          "database": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "database"
+        ],
+        "additionalProperties": false
+      },
+      "ProductList": {
+        "type": "object",
+        "properties": {
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            }
+          }
+        },
+        "required": [
+          "products"
+        ],
+        "additionalProperties": false
+      },
+      "Product": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "classic-tee"
+          },
+          "name": {
+            "type": "string",
+            "example": "Classic Cotton T-Shirt"
+          },
+          "priceCents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Current unit price. Integer minor units (cents).",
+            "example": 1999
+          },
+          "inventory": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Units currently available.",
+            "example": 100
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "priceCents",
+          "inventory"
+        ],
+        "additionalProperties": false
+      },
+      "Cart": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "16f82ac1-fa1e-48b4-b560-a6054a11a613"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "checked_out"
+            ],
+            "description": "A checked-out cart can no longer change."
+          },
+          "orderId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "example": "ff9d6ccc-d173-420c-a0ab-06ee637cfd95",
+            "description": "The order created from this cart, once checked out."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "USD"
+            ],
+            "description": "ISO-4217 currency of every amount in the response."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CartItem"
+            }
+          },
+          "itemCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Sum of quantities.",
+            "example": 3
+          },
+          "subtotalCents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Sum of line totals at current prices. Integer minor units (cents).",
+            "example": 5997
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO-8601 UTC timestamp.",
+            "example": "2026-12-06T17:56:33.102Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO-8601 UTC timestamp.",
+            "example": "2026-12-06T17:56:33.102Z"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "orderId",
+          "currency",
+          "items",
+          "itemCount",
+          "subtotalCents",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "CartItem": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "example": "classic-tee"
+          },
+          "name": {
+            "type": "string",
+            "example": "Classic Cotton T-Shirt"
+          },
+          "unitPriceCents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The product's *current* price, which checkout will charge. Integer minor units (cents).",
+            "example": 1999
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 3
+          },
+          "lineTotalCents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "unitPriceCents × quantity. Integer minor units (cents).",
+            "example": 5997
+          },
+          "availableInventory": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 100
+          },
+          "inStock": {
+            "type": "boolean",
+            "description": "false when current stock no longer covers this line; checkout would be rejected."
+          }
+        },
+        "required": [
+          "productId",
+          "name",
+          "unitPriceCents",
+          "quantity",
+          "lineTotalCents",
+          "availableInventory",
+          "inStock"
+        ],
+        "additionalProperties": false
+      },
+      "EmptyBody": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "description": "This operation takes no fields. The body may be omitted or be `{}`."
+      },
+      "AddItemRequest": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Product id (slug).",
+            "example": "classic-tee"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Units of the product in this cart line.",
+            "example": 2
+          }
+        },
+        "required": [
+          "productId",
+          "quantity"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateItemRequest": {
+        "type": "object",
+        "properties": {
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Units of the product in this cart line.",
+            "example": 2
+          }
+        },
+        "required": [
+          "quantity"
+        ],
+        "additionalProperties": false
+      },
+      "Order": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "ff9d6ccc-d173-420c-a0ab-06ee637cfd95"
+          },
+          "orderNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "1-based sequence of placed orders.",
+            "example": 3
+          },
+          "cartId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "c3399e61-a426-421a-be7b-b77275e2f63b"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "placed"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "USD"
+            ],
+            "description": "ISO-4217 currency of every amount in the response."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderItem"
+            },
+            "description": "Immutable snapshot taken at checkout."
+          },
+          "subtotalCents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Sum of line totals. Integer minor units (cents).",
+            "example": 7950
+          },
+          "discount": {
+            "$ref": "#/components/schemas/OrderDiscount"
+          },
+          "discountCents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Discount applied (0 without a coupon). Integer minor units (cents).",
+            "example": 795
+          },
+          "totalCents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "subtotalCents − discountCents. Never negative. Integer minor units (cents).",
+            "example": 7155
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO-8601 UTC timestamp.",
+            "example": "2026-12-06T17:56:33.102Z"
+          }
+        },
+        "required": [
+          "id",
+          "orderNumber",
+          "cartId",
+          "status",
+          "currency",
+          "items",
+          "subtotalCents",
+          "discount",
+          "discountCents",
+          "totalCents",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "OrderItem": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "example": "denim-jacket"
+          },
+          "productName": {
+            "type": "string",
+            "description": "Product name at the time of purchase.",
+            "example": "Denim Jacket"
+          },
+          "unitPriceCents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Price charged per unit at checkout. Integer minor units (cents).",
+            "example": 7950
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 1
+          },
+          "lineTotalCents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "unitPriceCents × quantity. Integer minor units (cents).",
+            "example": 7950
+          }
+        },
+        "required": [
+          "productId",
+          "productName",
+          "unitPriceCents",
+          "quantity",
+          "lineTotalCents"
+        ],
+        "additionalProperties": false
+      },
+      "OrderDiscount": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "couponCode": {
+            "type": "string",
+            "example": "SAVE10-ZSSZY7WF"
+          },
+          "percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "example": 10
+          },
+          "amountCents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "round_half_up(subtotal × percent / 100), capped at the subtotal. Integer minor units (cents).",
+            "example": 795
+          }
+        },
+        "required": [
+          "couponCode",
+          "percent",
+          "amountCents"
+        ],
+        "additionalProperties": false,
+        "description": "null when no coupon was used."
+      },
+      "CheckoutRequest": {
+        "type": "object",
+        "properties": {
+          "couponCode": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional coupon to redeem. Case-insensitive; surrounding whitespace is ignored.",
+            "example": "SAVE10-ZSSZY7WF"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The body may be omitted entirely for a checkout without a coupon."
+      },
+      "Coupon": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "SAVE10-ZSSZY7WF"
+          },
+          "milestone": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Order count (a multiple of n) that earned this coupon.",
+            "example": 5
+          },
+          "discountPercent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "x, snapshotted at generation.",
+            "example": 10
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "redeemed"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO-8601 UTC timestamp.",
+            "example": "2026-12-06T17:56:33.102Z"
+          },
+          "redeemedOrderId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "example": "ff9d6ccc-d173-420c-a0ab-06ee637cfd95"
+          },
+          "redeemedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "ISO-8601 UTC timestamp.",
+            "example": "2026-12-06T17:56:33.102Z"
+          }
+        },
+        "required": [
+          "code",
+          "milestone",
+          "discountPercent",
+          "status",
+          "createdAt",
+          "redeemedOrderId",
+          "redeemedAt"
+        ],
+        "additionalProperties": false
+      },
+      "CouponList": {
+        "type": "object",
+        "properties": {
+          "coupons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Coupon"
+            }
+          }
+        },
+        "required": [
+          "coupons"
+        ],
+        "additionalProperties": false
+      },
+      "OrderList": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            }
+          }
+        },
+        "required": [
+          "orders"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateProductRequest": {
+        "type": "object",
+        "properties": {
+          "priceCents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "New current unit price in cents.",
+            "example": 1500
+          },
+          "inventory": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "New absolute inventory level.",
+            "example": 10
+          }
+        },
+        "additionalProperties": false,
+        "description": "At least one of `priceCents` or `inventory` is required.",
+        "minProperties": 1
+      },
+      "SalesReport": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO-8601 UTC timestamp.",
+            "example": "2026-12-06T17:56:33.102Z"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "USD"
+            ],
+            "description": "ISO-4217 currency of every amount in the response."
+          },
+          "totalOrders": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 3
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductSales"
+            }
+          },
+          "revenue": {
+            "$ref": "#/components/schemas/Revenue"
+          },
+          "coupons": {
+            "$ref": "#/components/schemas/CouponCounts"
+          },
+          "rewards": {
+            "$ref": "#/components/schemas/RewardsStatus"
+          }
+        },
+        "required": [
+          "generatedAt",
+          "currency",
+          "totalOrders",
+          "products",
+          "revenue",
+          "coupons",
+          "rewards"
+        ],
+        "additionalProperties": false
+      },
+      "ProductSales": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "example": "classic-tee"
+          },
+          "name": {
+            "type": "string",
+            "example": "Classic Cotton T-Shirt"
+          },
+          "quantitySold": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 3
+          },
+          "grossRevenueCents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Σ line totals for this product. Integer minor units (cents).",
+            "example": 5997
+          }
+        },
+        "required": [
+          "productId",
+          "name",
+          "quantitySold",
+          "grossRevenueCents"
+        ],
+        "additionalProperties": false
+      },
+      "Revenue": {
+        "type": "object",
+        "properties": {
+          "grossCents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Σ order subtotals (before discounts). Integer minor units (cents).",
+            "example": 15197
+          },
+          "discountCents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Σ order discounts. Integer minor units (cents).",
+            "example": 795
+          },
+          "netCents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Σ order totals = gross − discounts. Integer minor units (cents).",
+            "example": 14402
+          }
+        },
+        "required": [
+          "grossCents",
+          "discountCents",
+          "netCents"
+        ],
+        "additionalProperties": false
+      },
+      "CouponCounts": {
+        "type": "object",
+        "properties": {
+          "generated": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 1
+          },
+          "available": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 0
+          },
+          "redeemed": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 1
+          }
+        },
+        "required": [
+          "generated",
+          "available",
+          "redeemed"
+        ],
+        "additionalProperties": false
+      },
+      "RewardsStatus": {
+        "type": "object",
+        "properties": {
+          "nthOrder": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "n: every nth placed order reaches a milestone.",
+            "example": 5
+          },
+          "discountPercent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "x: discount of newly generated coupons.",
+            "example": 10
+          },
+          "ordersPlaced": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 7
+          },
+          "latestMilestone": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "floor(ordersPlaced / n) × n; 0 if none reached.",
+            "example": 5
+          },
+          "latestMilestoneRewarded": {
+            "type": "boolean"
+          },
+          "eligibleForGeneration": {
+            "type": "boolean",
+            "description": "Whether POST /admin/coupons would generate a coupon now."
+          },
+          "ordersUntilNextMilestone": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 3
+          }
+        },
+        "required": [
+          "nthOrder",
+          "discountPercent",
+          "ordersPlaced",
+          "latestMilestone",
+          "latestMilestoneRewarded",
+          "eligibleForGeneration",
+          "ordersUntilNextMilestone"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "parameters": {
+      "CartId": {
+        "schema": {
+          "$ref": "#/components/schemas/CartId"
+        },
+        "required": true,
+        "name": "cartId",
+        "in": "path",
+        "description": "Cart id (UUID)."
+      },
+      "ProductId": {
+        "schema": {
+          "$ref": "#/components/schemas/ProductId"
+        },
+        "required": true,
+        "name": "productId",
+        "in": "path",
+        "description": "Product id (slug)."
+      },
+      "OrderId": {
+        "schema": {
+          "$ref": "#/components/schemas/OrderId"
+        },
+        "required": true,
+        "name": "orderId",
+        "in": "path",
+        "description": "Order id (UUID)."
+      }
+    }
+  },
+  "paths": {
+    "/": {
+      "get": {
+        "operationId": "hello",
+        "tags": [
+          "Meta"
+        ],
+        "summary": "Hello world",
+        "responses": {
+          "200": {
+            "description": "Greeting.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hello"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "getHealth",
+        "tags": [
+          "Meta"
+        ],
+        "summary": "Liveness and database connectivity",
+        "responses": {
+          "200": {
+            "description": "Service and database are reachable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "getOpenApiDocument",
+        "tags": [
+          "Meta"
+        ],
+        "summary": "This OpenAPI document",
+        "description": "Interactive documentation is served at `/docs`.",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1 document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/products": {
+      "get": {
+        "operationId": "listProducts",
+        "tags": [
+          "Products"
+        ],
+        "summary": "List the catalogue",
+        "responses": {
+          "200": {
+            "description": "All products, ordered by id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductList"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/products/{productId}": {
+      "get": {
+        "operationId": "getProduct",
+        "tags": [
+          "Products"
+        ],
+        "summary": "Get a product",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProductId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The product.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Product"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`PRODUCT_NOT_FOUND`: Product does not exist",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "PRODUCT_NOT_FOUND": {
+                    "summary": "Product does not exist",
+                    "value": {
+                      "error": {
+                        "code": "PRODUCT_NOT_FOUND",
+                        "message": "Product nope does not exist",
+                        "details": {
+                          "productId": "nope"
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/carts": {
+      "post": {
+        "operationId": "createCart",
+        "tags": [
+          "Carts"
+        ],
+        "summary": "Create an empty cart",
+        "requestBody": {
+          "description": "No fields; may be omitted.",
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new, empty, open cart.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: Body is not valid JSON\n\n`VALIDATION_ERROR`: Body has the wrong shape, an invalid value or unknown fields",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INVALID_JSON": {
+                    "summary": "Body is not valid JSON",
+                    "value": {
+                      "error": {
+                        "code": "INVALID_JSON",
+                        "message": "Request body is not valid JSON"
+                      }
+                    }
+                  },
+                  "VALIDATION_ERROR": {
+                    "summary": "Body has the wrong shape, an invalid value or unknown fields",
+                    "value": {
+                      "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "quantity must be an integer between 1 and 1000",
+                        "details": {
+                          "field": "quantity",
+                          "issues": [
+                            {
+                              "path": "quantity",
+                              "message": "quantity must be an integer between 1 and 1000"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/carts/{cartId}": {
+      "get": {
+        "operationId": "getCart",
+        "tags": [
+          "Carts"
+        ],
+        "summary": "View a cart",
+        "description": "Prices are live: each line shows the product's current price, which is what checkout will charge. Carts do not reserve stock. `inStock: false` warns that a line can no longer be fulfilled. A checked-out cart shows its `orderId`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CartId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cart with line and subtotal amounts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`CART_NOT_FOUND`: Cart does not exist",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "CART_NOT_FOUND": {
+                    "summary": "Cart does not exist",
+                    "value": {
+                      "error": {
+                        "code": "CART_NOT_FOUND",
+                        "message": "Cart 0000 does not exist",
+                        "details": {
+                          "cartId": "0000"
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/carts/{cartId}/items": {
+      "post": {
+        "operationId": "addCartItem",
+        "tags": [
+          "Carts"
+        ],
+        "summary": "Add a product to the cart",
+        "description": "Adds a product that is not yet in the cart. Adding a product already present is rejected with `ITEM_ALREADY_IN_CART` rather than incremented, so a retried request cannot double the quantity. The quantity is checked against current stock (advisory; checkout re-validates).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CartId"
+          }
+        ],
+        "requestBody": {
+          "description": "Product and quantity to add.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddItemRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The updated cart.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: Body is not valid JSON\n\n`VALIDATION_ERROR`: Body has the wrong shape, an invalid value or unknown fields",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INVALID_JSON": {
+                    "summary": "Body is not valid JSON",
+                    "value": {
+                      "error": {
+                        "code": "INVALID_JSON",
+                        "message": "Request body is not valid JSON"
+                      }
+                    }
+                  },
+                  "VALIDATION_ERROR": {
+                    "summary": "Body has the wrong shape, an invalid value or unknown fields",
+                    "value": {
+                      "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "quantity must be an integer between 1 and 1000",
+                        "details": {
+                          "field": "quantity",
+                          "issues": [
+                            {
+                              "path": "quantity",
+                              "message": "quantity must be an integer between 1 and 1000"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`CART_NOT_FOUND`: Cart does not exist\n\n`PRODUCT_NOT_FOUND`: Product does not exist",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "CART_NOT_FOUND": {
+                    "summary": "Cart does not exist",
+                    "value": {
+                      "error": {
+                        "code": "CART_NOT_FOUND",
+                        "message": "Cart 0000 does not exist",
+                        "details": {
+                          "cartId": "0000"
+                        }
+                      }
+                    }
+                  },
+                  "PRODUCT_NOT_FOUND": {
+                    "summary": "Product does not exist",
+                    "value": {
+                      "error": {
+                        "code": "PRODUCT_NOT_FOUND",
+                        "message": "Product nope does not exist",
+                        "details": {
+                          "productId": "nope"
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ITEM_ALREADY_IN_CART`: Product already in cart; use PATCH to change its quantity (adds never increment)\n\n`INSUFFICIENT_INVENTORY`: Requested quantity exceeds current stock; details list every short line\n\n`CART_ALREADY_CHECKED_OUT`: Cart is closed (or a checkout retry asked for a different coupon)",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "ITEM_ALREADY_IN_CART": {
+                    "summary": "Product already in cart; use PATCH to change its quantity (adds never increment)",
+                    "value": {
+                      "error": {
+                        "code": "ITEM_ALREADY_IN_CART",
+                        "message": "classic-tee is already in the cart; update its quantity instead",
+                        "details": {
+                          "productId": "classic-tee",
+                          "quantity": 2
+                        }
+                      }
+                    }
+                  },
+                  "INSUFFICIENT_INVENTORY": {
+                    "summary": "Requested quantity exceeds current stock; details list every short line",
+                    "value": {
+                      "error": {
+                        "code": "INSUFFICIENT_INVENTORY",
+                        "message": "Not enough inventory to fulfil the cart",
+                        "details": {
+                          "items": [
+                            {
+                              "productId": "limited-edition-print",
+                              "requested": 3,
+                              "available": 1
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "CART_ALREADY_CHECKED_OUT": {
+                    "summary": "Cart is closed (or a checkout retry asked for a different coupon)",
+                    "value": {
+                      "error": {
+                        "code": "CART_ALREADY_CHECKED_OUT",
+                        "message": "Cart has already been checked out and can no longer change",
+                        "details": {
+                          "cartId": "16f82ac1-fa1e-48b4-b560-a6054a11a613",
+                          "orderId": "ff9d6ccc-d173-420c-a0ab-06ee637cfd95"
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`SERVICE_BUSY`: Database write lock not acquired in time; safe to retry (see Retry-After)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer",
+                  "example": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "examples": {
+                  "SERVICE_BUSY": {
+                    "summary": "Database write lock not acquired in time; safe to retry (see Retry-After)",
+                    "value": {
+                      "error": {
+                        "code": "SERVICE_BUSY",
+                        "message": "The store is busy, please retry the request",
+                        "details": {
+                          "retryable": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/carts/{cartId}/items/{productId}": {
+      "patch": {
+        "operationId": "updateCartItem",
+        "tags": [
+          "Carts"
+        ],
+        "summary": "Set a line's quantity",
+        "description": "Sets (does not increment) the quantity, so the request is idempotent.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CartId"
+          },
+          {
+            "$ref": "#/components/parameters/ProductId"
+          }
+        ],
+        "requestBody": {
+          "description": "New absolute quantity.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateItemRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated cart.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: Body is not valid JSON\n\n`VALIDATION_ERROR`: Body has the wrong shape, an invalid value or unknown fields",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INVALID_JSON": {
+                    "summary": "Body is not valid JSON",
+                    "value": {
+                      "error": {
+                        "code": "INVALID_JSON",
+                        "message": "Request body is not valid JSON"
+                      }
+                    }
+                  },
+                  "VALIDATION_ERROR": {
+                    "summary": "Body has the wrong shape, an invalid value or unknown fields",
+                    "value": {
+                      "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "quantity must be an integer between 1 and 1000",
+                        "details": {
+                          "field": "quantity",
+                          "issues": [
+                            {
+                              "path": "quantity",
+                              "message": "quantity must be an integer between 1 and 1000"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`CART_NOT_FOUND`: Cart does not exist\n\n`PRODUCT_NOT_FOUND`: Product does not exist\n\n`CART_ITEM_NOT_FOUND`: Product is not in this cart",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "CART_NOT_FOUND": {
+                    "summary": "Cart does not exist",
+                    "value": {
+                      "error": {
+                        "code": "CART_NOT_FOUND",
+                        "message": "Cart 0000 does not exist",
+                        "details": {
+                          "cartId": "0000"
+                        }
+                      }
+                    }
+                  },
+                  "PRODUCT_NOT_FOUND": {
+                    "summary": "Product does not exist",
+                    "value": {
+                      "error": {
+                        "code": "PRODUCT_NOT_FOUND",
+                        "message": "Product nope does not exist",
+                        "details": {
+                          "productId": "nope"
+                        }
+                      }
+                    }
+                  },
+                  "CART_ITEM_NOT_FOUND": {
+                    "summary": "Product is not in this cart",
+                    "value": {
+                      "error": {
+                        "code": "CART_ITEM_NOT_FOUND",
+                        "message": "classic-tee is not in the cart",
+                        "details": {
+                          "productId": "classic-tee"
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`INSUFFICIENT_INVENTORY`: Requested quantity exceeds current stock; details list every short line\n\n`CART_ALREADY_CHECKED_OUT`: Cart is closed (or a checkout retry asked for a different coupon)",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INSUFFICIENT_INVENTORY": {
+                    "summary": "Requested quantity exceeds current stock; details list every short line",
+                    "value": {
+                      "error": {
+                        "code": "INSUFFICIENT_INVENTORY",
+                        "message": "Not enough inventory to fulfil the cart",
+                        "details": {
+                          "items": [
+                            {
+                              "productId": "limited-edition-print",
+                              "requested": 3,
+                              "available": 1
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "CART_ALREADY_CHECKED_OUT": {
+                    "summary": "Cart is closed (or a checkout retry asked for a different coupon)",
+                    "value": {
+                      "error": {
+                        "code": "CART_ALREADY_CHECKED_OUT",
+                        "message": "Cart has already been checked out and can no longer change",
+                        "details": {
+                          "cartId": "16f82ac1-fa1e-48b4-b560-a6054a11a613",
+                          "orderId": "ff9d6ccc-d173-420c-a0ab-06ee637cfd95"
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`SERVICE_BUSY`: Database write lock not acquired in time; safe to retry (see Retry-After)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer",
+                  "example": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "examples": {
+                  "SERVICE_BUSY": {
+                    "summary": "Database write lock not acquired in time; safe to retry (see Retry-After)",
+                    "value": {
+                      "error": {
+                        "code": "SERVICE_BUSY",
+                        "message": "The store is busy, please retry the request",
+                        "details": {
+                          "retryable": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeCartItem",
+        "tags": [
+          "Carts"
+        ],
+        "summary": "Remove a line",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CartId"
+          },
+          {
+            "$ref": "#/components/parameters/ProductId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The updated cart.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`CART_NOT_FOUND`: Cart does not exist\n\n`CART_ITEM_NOT_FOUND`: Product is not in this cart",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "CART_NOT_FOUND": {
+                    "summary": "Cart does not exist",
+                    "value": {
+                      "error": {
+                        "code": "CART_NOT_FOUND",
+                        "message": "Cart 0000 does not exist",
+                        "details": {
+                          "cartId": "0000"
+                        }
+                      }
+                    }
+                  },
+                  "CART_ITEM_NOT_FOUND": {
+                    "summary": "Product is not in this cart",
+                    "value": {
+                      "error": {
+                        "code": "CART_ITEM_NOT_FOUND",
+                        "message": "classic-tee is not in the cart",
+                        "details": {
+                          "productId": "classic-tee"
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`CART_ALREADY_CHECKED_OUT`: Cart is closed (or a checkout retry asked for a different coupon)",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "CART_ALREADY_CHECKED_OUT": {
+                    "summary": "Cart is closed (or a checkout retry asked for a different coupon)",
+                    "value": {
+                      "error": {
+                        "code": "CART_ALREADY_CHECKED_OUT",
+                        "message": "Cart has already been checked out and can no longer change",
+                        "details": {
+                          "cartId": "16f82ac1-fa1e-48b4-b560-a6054a11a613",
+                          "orderId": "ff9d6ccc-d173-420c-a0ab-06ee637cfd95"
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`SERVICE_BUSY`: Database write lock not acquired in time; safe to retry (see Retry-After)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer",
+                  "example": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "examples": {
+                  "SERVICE_BUSY": {
+                    "summary": "Database write lock not acquired in time; safe to retry (see Retry-After)",
+                    "value": {
+                      "error": {
+                        "code": "SERVICE_BUSY",
+                        "message": "The store is busy, please retry the request",
+                        "details": {
+                          "retryable": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/carts/{cartId}/checkout": {
+      "post": {
+        "operationId": "checkoutCart",
+        "tags": [
+          "Checkout"
+        ],
+        "summary": "Place the order (retry-safe)",
+        "description": "Atomically validates the cart, prices it at **current** prices, applies an optional coupon, creates the order with an immutable line snapshot, decrements inventory, redeems the coupon and closes the cart. Either all of this happens or none of it does.\n\n**Idempotency: the cart is the key.**\n- First success → `201` with the new order.\n- Repeat with the same `couponCode` (or none again) → `200` with **the same order** and `Idempotent-Replayed: true`; nothing is created or charged again.\n- Repeat with a different `couponCode` → `409 CART_ALREADY_CHECKED_OUT`.\n- Repeat after a failure → evaluated again from scratch (failures have no side effects).\n\nValidation precedence: cart exists and is open → not empty → stock covers every line → coupon exists and is unused.\n\nDiscount = round_half_up(subtotal × percent / 100), capped at the subtotal. Totals are never negative.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CartId"
+          }
+        ],
+        "requestBody": {
+          "description": "Optional coupon. The body may be omitted.",
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Replay: the cart was already checked out by an equivalent request; this is the original order.",
+            "headers": {
+              "Location": {
+                "description": "URL of the order.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "`true` when this response replays an earlier successful checkout of the same cart.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Order placed by this request.",
+            "headers": {
+              "Location": {
+                "description": "URL of the new order.",
+                "schema": {
+                  "type": "string",
+                  "example": "/orders/ff9d6ccc-d173-420c-a0ab-06ee637cfd95"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "`true` when this response replays an earlier successful checkout of the same cart.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: Body is not valid JSON\n\n`VALIDATION_ERROR`: Body has the wrong shape, an invalid value or unknown fields",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INVALID_JSON": {
+                    "summary": "Body is not valid JSON",
+                    "value": {
+                      "error": {
+                        "code": "INVALID_JSON",
+                        "message": "Request body is not valid JSON"
+                      }
+                    }
+                  },
+                  "VALIDATION_ERROR": {
+                    "summary": "Body has the wrong shape, an invalid value or unknown fields",
+                    "value": {
+                      "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "quantity must be an integer between 1 and 1000",
+                        "details": {
+                          "field": "quantity",
+                          "issues": [
+                            {
+                              "path": "quantity",
+                              "message": "quantity must be an integer between 1 and 1000"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`CART_NOT_FOUND`: Cart does not exist",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "CART_NOT_FOUND": {
+                    "summary": "Cart does not exist",
+                    "value": {
+                      "error": {
+                        "code": "CART_NOT_FOUND",
+                        "message": "Cart 0000 does not exist",
+                        "details": {
+                          "cartId": "0000"
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`CART_ALREADY_CHECKED_OUT`: Cart is closed (or a checkout retry asked for a different coupon)\n\n`INSUFFICIENT_INVENTORY`: Requested quantity exceeds current stock; details list every short line\n\n`COUPON_ALREADY_REDEEMED`: Coupon was already used by another order",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "CART_ALREADY_CHECKED_OUT": {
+                    "summary": "Cart is closed (or a checkout retry asked for a different coupon)",
+                    "value": {
+                      "error": {
+                        "code": "CART_ALREADY_CHECKED_OUT",
+                        "message": "Cart has already been checked out and can no longer change",
+                        "details": {
+                          "cartId": "16f82ac1-fa1e-48b4-b560-a6054a11a613",
+                          "orderId": "ff9d6ccc-d173-420c-a0ab-06ee637cfd95"
+                        }
+                      }
+                    }
+                  },
+                  "INSUFFICIENT_INVENTORY": {
+                    "summary": "Requested quantity exceeds current stock; details list every short line",
+                    "value": {
+                      "error": {
+                        "code": "INSUFFICIENT_INVENTORY",
+                        "message": "Not enough inventory to fulfil the cart",
+                        "details": {
+                          "items": [
+                            {
+                              "productId": "limited-edition-print",
+                              "requested": 3,
+                              "available": 1
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "COUPON_ALREADY_REDEEMED": {
+                    "summary": "Coupon was already used by another order",
+                    "value": {
+                      "error": {
+                        "code": "COUPON_ALREADY_REDEEMED",
+                        "message": "Coupon SAVE10-ZSSZY7WF has already been redeemed",
+                        "details": {
+                          "couponCode": "SAVE10-ZSSZY7WF"
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`CART_EMPTY`: Cart has no items\n\n`COUPON_NOT_FOUND`: Coupon code does not exist",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "CART_EMPTY": {
+                    "summary": "Cart has no items",
+                    "value": {
+                      "error": {
+                        "code": "CART_EMPTY",
+                        "message": "Cannot check out an empty cart",
+                        "details": {
+                          "cartId": "0000"
+                        }
+                      }
+                    }
+                  },
+                  "COUPON_NOT_FOUND": {
+                    "summary": "Coupon code does not exist",
+                    "value": {
+                      "error": {
+                        "code": "COUPON_NOT_FOUND",
+                        "message": "Coupon NOPE does not exist",
+                        "details": {
+                          "couponCode": "NOPE"
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`SERVICE_BUSY`: Database write lock not acquired in time; safe to retry (see Retry-After)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer",
+                  "example": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "examples": {
+                  "SERVICE_BUSY": {
+                    "summary": "Database write lock not acquired in time; safe to retry (see Retry-After)",
+                    "value": {
+                      "error": {
+                        "code": "SERVICE_BUSY",
+                        "message": "The store is busy, please retry the request",
+                        "details": {
+                          "retryable": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orders/{orderId}": {
+      "get": {
+        "operationId": "getOrder",
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Get an order",
+        "description": "Built entirely from the snapshot taken at checkout; later product changes never alter it.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`ORDER_NOT_FOUND`: Order does not exist",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "ORDER_NOT_FOUND": {
+                    "summary": "Order does not exist",
+                    "value": {
+                      "error": {
+                        "code": "ORDER_NOT_FOUND",
+                        "message": "Order 0000 does not exist",
+                        "details": {
+                          "orderId": "0000"
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/coupons": {
+      "post": {
+        "operationId": "generateCoupon",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Generate the coupon for the latest milestone",
+        "description": "**Administrative operation.** Authentication is out of scope for this exercise; in production this route sits behind admin auth.\n\nA milestone is reached every `n` successfully placed orders (all orders count). Only the **latest** reached milestone can be rewarded; older unrewarded milestones are forfeited. At most one coupon exists per milestone, even under concurrent requests. The coupon snapshots the configured discount `x`.",
+        "x-administrative": true,
+        "requestBody": {
+          "description": "No fields; may be omitted.",
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The generated coupon.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Coupon"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: Body is not valid JSON\n\n`VALIDATION_ERROR`: Body has the wrong shape, an invalid value or unknown fields",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INVALID_JSON": {
+                    "summary": "Body is not valid JSON",
+                    "value": {
+                      "error": {
+                        "code": "INVALID_JSON",
+                        "message": "Request body is not valid JSON"
+                      }
+                    }
+                  },
+                  "VALIDATION_ERROR": {
+                    "summary": "Body has the wrong shape, an invalid value or unknown fields",
+                    "value": {
+                      "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "quantity must be an integer between 1 and 1000",
+                        "details": {
+                          "field": "quantity",
+                          "issues": [
+                            {
+                              "path": "quantity",
+                              "message": "quantity must be an integer between 1 and 1000"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`MILESTONE_NOT_REACHED`: No order milestone reached yet\n\n`MILESTONE_ALREADY_REWARDED`: The latest milestone already has a coupon",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "MILESTONE_NOT_REACHED": {
+                    "summary": "No order milestone reached yet",
+                    "value": {
+                      "error": {
+                        "code": "MILESTONE_NOT_REACHED",
+                        "message": "No coupon available yet: one is earned every 5 orders",
+                        "details": {
+                          "ordersPlaced": 3,
+                          "nthOrder": 5,
+                          "ordersUntilNextMilestone": 2
+                        }
+                      }
+                    }
+                  },
+                  "MILESTONE_ALREADY_REWARDED": {
+                    "summary": "The latest milestone already has a coupon",
+                    "value": {
+                      "error": {
+                        "code": "MILESTONE_ALREADY_REWARDED",
+                        "message": "Milestone 5 already has a coupon",
+                        "details": {
+                          "milestone": 5,
+                          "couponCode": "SAVE10-ZSSZY7WF",
+                          "ordersPlaced": 6,
+                          "ordersUntilNextMilestone": 4
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`SERVICE_BUSY`: Database write lock not acquired in time; safe to retry (see Retry-After)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer",
+                  "example": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "examples": {
+                  "SERVICE_BUSY": {
+                    "summary": "Database write lock not acquired in time; safe to retry (see Retry-After)",
+                    "value": {
+                      "error": {
+                        "code": "SERVICE_BUSY",
+                        "message": "The store is busy, please retry the request",
+                        "details": {
+                          "retryable": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listCoupons",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "List coupons",
+        "x-administrative": true,
+        "description": "**Administrative operation.** Authentication is out of scope for this exercise; in production this route sits behind admin auth.\n\n",
+        "responses": {
+          "200": {
+            "description": "All coupons ordered by milestone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouponList"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/orders": {
+      "get": {
+        "operationId": "listOrders",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "List orders",
+        "description": "**Administrative operation.** Authentication is out of scope for this exercise; in production this route sits behind admin auth.\n\nAll orders ordered by `orderNumber`. Unpaginated (exercise scope).",
+        "x-administrative": true,
+        "responses": {
+          "200": {
+            "description": "All orders.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderList"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/products/{productId}": {
+      "patch": {
+        "operationId": "updateProduct",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Change price and/or inventory",
+        "description": "**Administrative operation.** Authentication is out of scope for this exercise; in production this route sits behind admin auth.\n\nExisting orders are unaffected (they snapshot prices). Open carts show, and will be charged, the new price.",
+        "x-administrative": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProductId"
+          }
+        ],
+        "requestBody": {
+          "description": "Fields to change.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProductRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated product.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Product"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: Body is not valid JSON\n\n`VALIDATION_ERROR`: Body has the wrong shape, an invalid value or unknown fields",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INVALID_JSON": {
+                    "summary": "Body is not valid JSON",
+                    "value": {
+                      "error": {
+                        "code": "INVALID_JSON",
+                        "message": "Request body is not valid JSON"
+                      }
+                    }
+                  },
+                  "VALIDATION_ERROR": {
+                    "summary": "Body has the wrong shape, an invalid value or unknown fields",
+                    "value": {
+                      "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "quantity must be an integer between 1 and 1000",
+                        "details": {
+                          "field": "quantity",
+                          "issues": [
+                            {
+                              "path": "quantity",
+                              "message": "quantity must be an integer between 1 and 1000"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`PRODUCT_NOT_FOUND`: Product does not exist",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "PRODUCT_NOT_FOUND": {
+                    "summary": "Product does not exist",
+                    "value": {
+                      "error": {
+                        "code": "PRODUCT_NOT_FOUND",
+                        "message": "Product nope does not exist",
+                        "details": {
+                          "productId": "nope"
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`SERVICE_BUSY`: Database write lock not acquired in time; safe to retry (see Retry-After)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer",
+                  "example": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "examples": {
+                  "SERVICE_BUSY": {
+                    "summary": "Database write lock not acquired in time; safe to retry (see Retry-After)",
+                    "value": {
+                      "error": {
+                        "code": "SERVICE_BUSY",
+                        "message": "The store is busy, please retry the request",
+                        "details": {
+                          "retryable": true
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/report": {
+      "get": {
+        "operationId": "getSalesReport",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Sales, discount and coupon summary",
+        "description": "**Administrative operation.** Authentication is out of scope for this exercise; in production this route sits behind admin auth.\n\nRead-only: repeated requests never change state (a reachable milestone is reported, never auto-generated). Computed from one consistent snapshot and self-checked. Reconciles with the other endpoints:\n- `totalOrders` = number of orders in `GET /admin/orders`\n- `revenue.grossCents` = Σ order `subtotalCents` = Σ `products[].grossRevenueCents`\n- `revenue.discountCents` = Σ order `discountCents`; `revenue.netCents` = Σ order `totalCents` = gross − discounts\n- `products[].quantitySold` = Σ order line quantities for that product\n- `coupons.*` = counts of `GET /admin/coupons` by status",
+        "x-administrative": true,
+        "responses": {
+          "200": {
+            "description": "The report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesReport"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "webhooks": {}
+}

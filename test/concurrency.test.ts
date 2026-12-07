@@ -199,7 +199,7 @@ describe('lock contention', () => {
     const dbPath = path.join(dir, 'shop.db');
     const db = openDatabase(dbPath);
     const config: Config = { port: 0, databasePath: dbPath, coupon: { nthOrder: 5, discountPercent: 10 } };
-    const app = createApp({ db, config });
+    const app = createApp({ db, config, validateResponses: true });
     const cartId = (await request(app).post('/carts')).body.id as string;
     await request(app).post(`/carts/${cartId}/items`).send({ productId: 'classic-tee', quantity: 1 });
 

@@ -1,4 +1,7 @@
 import express, { type ErrorRequestHandler, type Express } from 'express';
+import swaggerUi from 'swagger-ui-express';
+import { validateResponses } from './api/contract.ts';
+import { openApiDocument } from './api/openapi.ts';
 import type { Config } from './config.ts';
 import type { DB } from './db/index.ts';
 import { AppError } from './errors.ts';
@@ -10,6 +13,8 @@ import { productRoutes } from './routes/products.ts';
 export interface AppDeps {
   db: DB;
   config: Config;
+  /** Check every JSON response against the OpenAPI contract (enabled in tests). */
+  validateResponses?: boolean;
 }
 
 interface HttpError extends Error {
@@ -17,9 +22,10 @@ interface HttpError extends Error {
   type?: string;
 }
 
-export function createApp({ db, config }: AppDeps): Express {
+export function createApp({ db, config, validateResponses: checkContract = false }: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
+  if (checkContract) app.use(validateResponses());
   app.use(express.json({ limit: '100kb' }));
 
   app.get('/', (_req, res) => {
@@ -30,6 +36,12 @@ export function createApp({ db, config }: AppDeps): Express {
     db.prepare('SELECT 1').get();
     res.json({ status: 'ok', database: 'ok' });
   });
+
+  const spec = openApiDocument();
+  app.get('/openapi.json', (_req, res) => {
+    res.json(spec);
+  });
+  app.use('/docs', swaggerUi.serve, swaggerUi.setup(spec, { customSiteTitle: 'cartlogic API' }));
 
   app.use('/products', productRoutes(db));
   app.use('/carts', cartRoutes(db));

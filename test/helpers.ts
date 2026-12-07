@@ -17,6 +17,6 @@ export function buildTestApp(coupon: Partial<CouponConfig> = {}): TestContext {
     coupon: { nthOrder: 5, discountPercent: 10, ...coupon },
   };
   const db = openDatabase(config.databasePath);
-  const app = createApp({ db, config });
+  const app = createApp({ db, config, validateResponses: true });
   return { app, db, config };
 }

@@ -63,4 +63,7 @@ export const UpdateProductRequest = z
   .refine((b) => b.priceCents !== undefined || b.inventory !== undefined, {
     error: 'Provide priceCents and/or inventory',
   })
-  .openapi('UpdateProductRequest', { description: 'At least one of `priceCents` or `inventory` is required.' });
+  .openapi('UpdateProductRequest', {
+    description: 'At least one of `priceCents` or `inventory` is required.',
+    minProperties: 1,
+  });
