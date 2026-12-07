@@ -1,18 +1,18 @@
 /**
- * Coupon repository: all SQL for the `coupons` table.
+ * SQL for `coupons`.
  */
 import type { DB } from '../index.ts';
 import type { Coupon } from '../../models/index.ts';
 
-/** Column list that maps `coupons` rows straight onto the {@link Coupon} model. */
+/** Columns mapped onto the Coupon model. */
 const COLUMNS = `code, milestone, discount_percent AS discountPercent, created_at AS createdAt,
   redeemed_order_id AS redeemedOrderId, redeemed_at AS redeemedAt`;
 
 /**
- * Create the coupon repository for a connection. Statements are prepared once, up front.
+ * Create the coupon repository.
  *
- * @param db - Open, migrated connection.
- * @returns Coupon data-access operations.
+ * @param db - The connection.
+ * @returns Coupon queries.
  */
 export function couponRepository(db: DB) {
   const findByCode = db.prepare(`SELECT ${COLUMNS} FROM coupons WHERE code = ?`);
@@ -27,54 +27,50 @@ export function couponRepository(db: DB) {
 
   return {
     /**
-     * Find a coupon by its exact code. Callers normalise user input first (see `normalizeCouponCode`).
+     * Find a coupon by its (already upper-cased) code.
      *
-     * @param code - Upper-case coupon code.
-     * @returns The coupon, or `undefined` when no coupon has this code.
+     * @param code - Coupon code.
+     * @returns The coupon, or undefined.
      */
     findByCode: (code: string): Coupon | undefined => findByCode.get(code) as Coupon | undefined,
 
     /**
-     * List every coupon.
+     * All coupons.
      *
-     * @returns All coupons ordered by milestone.
+     * @returns Coupons ordered by milestone.
      */
     list: (): Coupon[] => list.all() as Coupon[],
 
     /**
-     * Find the earliest coupon issued for `milestone` or any later milestone. Used to decide whether
-     * the latest milestone has already been rewarded.
+     * The first coupon issued for this milestone or a later one.
      *
-     * @param milestone - Order-count milestone (a multiple of n).
-     * @returns That coupon's code, or `undefined` if no coupon exists at or after the milestone.
+     * @param milestone - Order-count milestone.
+     * @returns Its code, or undefined if none.
      */
     firstCodeAtOrAfterMilestone: (milestone: number): string | undefined =>
       firstAtOrAfter.get(milestone) as string | undefined,
 
     /**
-     * Insert a newly generated (therefore unredeemed) coupon. Redemption fields start null.
-     * `UNIQUE (milestone)` rejects a second coupon for the same milestone.
+     * Save a new, unused coupon.
      *
-     * @param coupon - The generation-time fields of the coupon.
+     * @param coupon - The coupon's generation fields.
      */
     insert(coupon: Pick<Coupon, 'code' | 'milestone' | 'discountPercent' | 'createdAt'>): void {
       insert.run(coupon);
     },
 
     /**
-     * Mark the coupon redeemed by `orderId`, but only if nobody has redeemed it yet
-     * (`… WHERE redeemed_order_id IS NULL`), as one statement, so check and claim can't be
-     * separated by another writer. This is the repository half of invariant I4. Call it inside the
-     * checkout unit of work, so a failed checkout rolls the claim back (I5).
+     * Mark the coupon used by an order, but only if it's still unused. One statement, so two
+     * checkouts can't both win.
      *
-     * @param code - Upper-case coupon code.
-     * @param orderId - The order redeeming the coupon (must already be inserted).
-     * @param now - Redemption timestamp (ISO-8601).
-     * @returns `true` if this call claimed the coupon, or `false` (with nothing changed) if it was already redeemed or doesn't exist.
+     * @param code - Coupon code.
+     * @param orderId - The order using it.
+     * @param now - Timestamp.
+     * @returns False (and no change) if it was already used.
      */
     claim: (code: string, orderId: string, now: string): boolean => claim.run({ code, orderId, now }).changes === 1,
   };
 }
 
-/** The coupon repository's interface, as exposed on the DataStore. */
+/** The coupon repository's API. */
 export type CouponRepository = ReturnType<typeof couponRepository>;

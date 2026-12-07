@@ -1,15 +1,14 @@
 /**
- * Transaction primitives used by the DataStore's units of work. They are the only place that
- * opens SQLite transactions for application work.
+ * Transaction helpers behind `store.write` and `store.read`.
  */
 import { DatabaseBusyError } from './errors.ts';
 import type { DB } from './index.ts';
 
 /**
- * Tell whether an error is SQLite's "couldn't get the lock in time" (`SQLITE_BUSY` or `SQLITE_LOCKED`).
+ * Is this SQLite's "couldn't get the lock in time" error?
  *
  * @param err - Anything thrown by better-sqlite3.
- * @returns `true` for lock-timeout errors, otherwise `false`.
+ * @returns True for SQLITE_BUSY / SQLITE_LOCKED.
  */
 function isBusy(err: unknown): boolean {
   const code = (err as { code?: unknown } | null)?.code;
@@ -17,20 +16,13 @@ function isBusy(err: unknown): boolean {
 }
 
 /**
- * Run `fn` in a write transaction that takes SQLite's write lock up front (`BEGIN IMMEDIATE`).
+ * Run `fn` holding the write lock from the start (`BEGIN IMMEDIATE`).
+ * Nothing can change between our checks and our writes; any throw rolls everything back.
  *
- * Every read inside `fn` therefore sees state that no other connection or process can change until
- * we commit, so "check then write" logic inside the transaction is race-free. Any thrown error
- * (business rule or bug) rolls the whole transaction back: no partial orders, no lost coupons, no
- * half-decremented inventory.
- *
- * If the lock cannot be acquired within `busy_timeout`, a DatabaseBusyError is thrown.
- *
- * @param db - Connection to run the transaction on.
- * @param fn - The unit of work. Must be synchronous: better-sqlite3 transactions cannot span `await`.
- * @returns Whatever `fn` returns, after a successful commit.
- * @throws DatabaseBusyError When the write lock can't be acquired within the busy timeout. Nothing was applied.
- * @throws Error Anything `fn` throws, rethrown after the rollback.
+ * @param db - The connection.
+ * @param fn - Synchronous work to run atomically.
+ * @returns Whatever `fn` returns.
+ * @throws DatabaseBusyError If the lock isn't free within the busy timeout. Nothing was applied.
  */
 export function writeTransaction<T>(db: DB, fn: () => T): T {
   try {
@@ -42,13 +34,11 @@ export function writeTransaction<T>(db: DB, fn: () => T): T {
 }
 
 /**
- * Run `fn` in a (deferred) read transaction, so every query inside sees one consistent snapshot.
- * Under WAL, readers neither block nor are blocked by the writer.
+ * Run `fn` against one consistent snapshot. Doesn't block writers.
  *
- * @param db - Connection to run the transaction on.
- * @param fn - Read-only work. Must be synchronous.
+ * @param db - The connection.
+ * @param fn - Synchronous, read-only work.
  * @returns Whatever `fn` returns.
- * @throws Error Anything `fn` throws.
  */
 export function readTransaction<T>(db: DB, fn: () => T): T {
   return db.transaction(fn).deferred();

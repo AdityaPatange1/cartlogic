@@ -1,17 +1,17 @@
 /**
- * Product repository: all SQL for the `products` table.
+ * SQL for `products`.
  */
 import type { DB } from '../index.ts';
 import type { Product } from '../../models/index.ts';
 
-/** Column list that maps `products` rows straight onto the {@link Product} model. */
+/** Columns mapped onto the Product model. */
 const COLUMNS = 'id, name, price_cents AS priceCents, inventory';
 
 /**
- * Create the product repository for a connection. Statements are prepared once, up front.
+ * Create the product repository.
  *
- * @param db - Open, migrated connection.
- * @returns Product data-access operations.
+ * @param db - The connection.
+ * @returns Product queries.
  */
 export function productRepository(db: DB) {
   const list = db.prepare(`SELECT ${COLUMNS} FROM products ORDER BY id`);
@@ -29,48 +29,45 @@ export function productRepository(db: DB) {
 
   return {
     /**
-     * List the whole catalogue.
+     * All products.
      *
-     * @returns Every product, ordered by id.
+     * @returns Products ordered by id.
      */
     list: (): Product[] => list.all() as Product[],
 
     /**
-     * Find one product.
+     * One product.
      *
-     * @param id - Product id (slug).
-     * @returns The product, or `undefined` when none has this id.
+     * @param id - Product slug.
+     * @returns The product, or undefined.
      */
     findById: (id: string): Product | undefined => findById.get(id) as Product | undefined,
 
     /**
-     * Set the price and/or absolute inventory. Omitted fields are unchanged, and `updated_at` is
-     * bumped. Does nothing if the product doesn't exist (callers check existence first).
+     * Set price and/or stock; omitted fields are left alone.
      *
-     * @param id - Product id (slug).
+     * @param id - Product slug.
      * @param changes - Fields to set.
-     * @param changes.priceCents - New unit price in integer cents, or `undefined` to keep it.
-     * @param changes.inventory - New absolute inventory, or `undefined` to keep it.
-     * @param now - Timestamp for `updated_at` (ISO-8601).
+     * @param changes.priceCents - New price in cents.
+     * @param changes.inventory - New absolute stock.
+     * @param now - Timestamp for `updated_at`.
      */
     update(id: string, changes: { priceCents?: number | undefined; inventory?: number | undefined }, now: string): void {
       update.run({ id, priceCents: changes.priceCents ?? null, inventory: changes.inventory ?? null, now });
     },
 
     /**
-     * Conditionally take `quantity` units in a single statement
-     * (`UPDATE … WHERE inventory >= quantity`), so the check and the write can't be separated by
-     * another writer. This is the repository half of invariant I1.
+     * Take stock only if enough is left, in one statement so nothing can sneak in between.
      *
-     * @param id - Product id (slug).
-     * @param quantity - Units to take (positive).
-     * @param now - Timestamp for `updated_at` (ISO-8601).
-     * @returns `true` if the stock was taken, or `false` (with nothing changed) if fewer than `quantity` units remained.
+     * @param id - Product slug.
+     * @param quantity - Units to take.
+     * @param now - Timestamp for `updated_at`.
+     * @returns False (and no change) if there wasn't enough.
      */
     decrementInventory: (id: string, quantity: number, now: string): boolean =>
       decrement.run({ id, quantity, now }).changes === 1,
   };
 }
 
-/** The product repository's interface, as exposed on the DataStore. */
+/** The product repository's API. */
 export type ProductRepository = ReturnType<typeof productRepository>;

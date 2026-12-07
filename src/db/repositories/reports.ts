@@ -1,16 +1,14 @@
 /**
- * Report repository: read-only aggregate SQL for the admin sales report.
+ * Read-only SQL for the sales report.
  */
 import type { DB } from '../index.ts';
 import type { CouponCounts, OrderTotals, ProductSales } from '../../models/index.ts';
 
 /**
- * Create the report repository for a connection. Statements are prepared once, up front. Every
- * query here is a SELECT. Run them inside one read unit of work (`store.read`) so they describe the
- * same snapshot.
+ * Create the report repository. Run its queries inside one `store.read` for a consistent snapshot.
  *
- * @param db - Open, migrated connection.
- * @returns Aggregate queries for the sales report.
+ * @param db - The connection.
+ * @returns Report queries.
  */
 export function reportRepository(db: DB) {
   const productSales = db.prepare(
@@ -38,28 +36,27 @@ export function reportRepository(db: DB) {
 
   return {
     /**
-     * Units sold and gross revenue per product, summed from order line snapshots (the prices
-     * actually charged).
+     * Units sold and gross revenue per product, from order lines.
      *
-     * @returns One row per catalogue product, ordered by id, with zeros for products never sold.
+     * @returns One row per product (zeros if unsold).
      */
     productSales: (): ProductSales[] => productSales.all() as ProductSales[],
 
     /**
-     * Store-wide order count and revenue sums.
+     * Order count and revenue sums.
      *
-     * @returns Count, Σ subtotals (gross), Σ discounts and Σ totals (net), all zero when there are no orders.
+     * @returns Count, gross, discounts and net.
      */
     orderTotals: (): OrderTotals => orderTotals.get() as OrderTotals,
 
     /**
-     * Coupon counts by derived status.
+     * Coupon counts by status.
      *
-     * @returns Generated, available (unredeemed) and redeemed counts.
+     * @returns Generated, available and redeemed.
      */
     couponCounts: (): CouponCounts => couponCounts.get() as CouponCounts,
   };
 }
 
-/** The report repository's interface, as exposed on the DataStore. */
+/** The report repository's API. */
 export type ReportRepository = ReturnType<typeof reportRepository>;

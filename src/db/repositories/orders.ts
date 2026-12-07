@@ -1,22 +1,22 @@
 /**
- * Order repository: all SQL for the `orders` and `order_items` tables.
+ * SQL for `orders` and `order_items`.
  */
 import type { DB } from '../index.ts';
 import type { OrderItem, Order } from '../../models/index.ts';
 
-/** Column list that maps `orders` rows onto the {@link Order} model (without its items). */
+/** Columns mapped onto the Order model (minus items). */
 const COLUMNS = `id, order_number AS orderNumber, cart_id AS cartId, subtotal_cents AS subtotalCents,
   discount_cents AS discountCents, total_cents AS totalCents, coupon_code AS couponCode,
   discount_percent AS discountPercent, created_at AS createdAt`;
 
-/** An order row before its line items are attached. */
+/** An order row before its items are attached. */
 type OrderHeader = Omit<Order, 'items'>;
 
 /**
- * Create the order repository for a connection. Statements are prepared once, up front.
+ * Create the order repository.
  *
- * @param db - Open, migrated connection.
- * @returns Order data-access operations.
+ * @param db - The connection.
+ * @returns Order queries.
  */
 export function orderRepository(db: DB) {
   const findById = db.prepare(`SELECT ${COLUMNS} FROM orders WHERE id = ?`);
@@ -39,62 +39,57 @@ export function orderRepository(db: DB) {
   );
 
   /**
-   * Attach line items to an order header.
+   * Attach an order's items.
    *
-   * @param header - The order row, or `undefined` when it wasn't found.
-   * @returns The complete order, or `undefined` passed through.
+   * @param header - The order row, or undefined.
+   * @returns The full order, or undefined.
    */
   const withItems = (header: OrderHeader | undefined): Order | undefined =>
     header && { ...header, items: items.all(header.id) as OrderItem[] };
 
   return {
     /**
-     * Find one order, with its items.
+     * One order with its items.
      *
-     * @param id - Order id (UUID).
-     * @returns The order, or `undefined` when none has this id.
+     * @param id - Order UUID.
+     * @returns The order, or undefined.
      */
     findById: (id: string): Order | undefined => withItems(findById.get(id) as OrderHeader | undefined),
 
     /**
-     * Find the order a cart produced, with its items. Used for checkout replays and cart views.
+     * The order a cart produced.
      *
-     * @param cartId - Cart id (UUID).
-     * @returns The order, or `undefined` when the cart hasn't been checked out.
+     * @param cartId - Cart UUID.
+     * @returns The order, or undefined if the cart isn't checked out.
      */
     findByCartId: (cartId: string): Order | undefined =>
       withItems(findByCartId.get(cartId) as OrderHeader | undefined),
 
     /**
-     * List every order with its items, oldest first. This issues one item query per order, which
-     * is acceptable at exercise scale (admin only).
+     * All orders with items, oldest first (one item query per order; fine for an admin list).
      *
-     * @returns All orders ordered by `orderNumber`.
+     * @returns Every order.
      */
     list: (): Order[] => (list.all() as OrderHeader[]).map((h) => ({ ...h, items: items.all(h.id) as OrderItem[] })),
 
     /**
-     * Count placed orders. Coupon milestones are derived from this count.
+     * How many orders exist. Coupon milestones are based on this.
      *
-     * @returns The number of orders.
+     * @returns The count.
      */
     count: (): number => count.get() as number,
 
     /**
-     * Allocate the next sequential order number (`MAX + 1`). This is only safe inside a write unit
-     * of work, which holds the lock until the order is inserted. `UNIQUE (order_number)` is the
-     * backstop.
+     * The next order number. Only safe inside a write transaction.
      *
-     * @returns The number the next order should take (1 for the first order).
+     * @returns MAX + 1 (1 for the first order).
      */
     nextOrderNumber: (): number => nextOrderNumber.get() as number,
 
     /**
-     * Insert an order and its line snapshot. Call inside a write unit of work so header and lines
-     * commit together. The schema's CHECK and UNIQUE constraints reject inconsistent totals, a
-     * second order for the cart, or a reused coupon.
+     * Save an order and its items. Call inside a write transaction.
      *
-     * @param order - The complete order, including its items.
+     * @param order - The full order.
      */
     insert(order: Order): void {
       const { items: lines, ...header } = order;
@@ -104,5 +99,5 @@ export function orderRepository(db: DB) {
   };
 }
 
-/** The order repository's interface, as exposed on the DataStore. */
+/** The order repository's API. */
 export type OrderRepository = ReturnType<typeof orderRepository>;

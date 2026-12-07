@@ -1,31 +1,22 @@
 /**
- * Schema migration runner: applies numbered SQL files from the top-level `migrations/` directory
- * exactly once each, in order, safely even when several application instances start together.
+ * Applies the numbered SQL files in `migrations/`, once each, in order.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DB } from './index.ts';
 
-/**
- * Migrations live in the top-level `migrations/` directory so the same relative path resolves
- * from both `src/db/` (dev, tests) and `dist/db/` (compiled build).
- */
+/** Top-level `migrations/` folder; the same relative path works from `src/` and `dist/`. */
 export const MIGRATIONS_DIR = path.resolve(import.meta.dirname, '../../migrations');
 
 /**
- * Apply every `NNN_name.sql` file in `dir` that has not been applied yet, in filename order.
+ * Apply any `NNN_name.sql` files not yet recorded in `schema_migrations`.
+ * Each runs in its own locked transaction and re-checks first, so instances starting together
+ * apply each migration exactly once. Never edit a migration that has shipped; add a new one.
  *
- * Applied migrations are recorded in the `schema_migrations` table (created on first run). Each
- * migration runs in its own `BEGIN IMMEDIATE` transaction and re-checks `schema_migrations` after
- * taking the write lock. Several processes can therefore start against the same database file at
- * once: exactly one applies each migration, and the others wait and then skip it. A failing
- * migration rolls back completely and is not recorded. Migrations are append-only: never edit a
- * file that has already been applied.
- *
- * @param db - Open connection to migrate.
- * @param dir - Directory containing the `.sql` files. Defaults to the project's `migrations/`.
- * @returns The file names this call applied (empty when the schema was already current).
- * @throws Error When a migration's SQL fails. That migration and everything after it are left unapplied.
+ * @param db - The connection.
+ * @param dir - Folder of `.sql` files.
+ * @returns The files applied by this call.
+ * @throws Error If a migration's SQL fails (it's rolled back and not recorded).
  */
 export function runMigrations(db: DB, dir: string = MIGRATIONS_DIR): string[] {
   db.exec(`
