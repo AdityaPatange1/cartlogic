@@ -15,6 +15,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "typecheck": "tsc --noEmit",
+    "lint": "oxlint src scripts test",
     "openapi": "node scripts/generate-openapi.ts",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -37,6 +38,8 @@
     "@types/supertest": "^7.2.1",
     "@types/swagger-ui-express": "^4.1.8",
     "@vitest/coverage-v8": "^5.1.2",
+    "eslint-plugin-jsdoc": "^65.7.3",
+    "oxlint": "^1.96.0",
     "supertest": "^7.3.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

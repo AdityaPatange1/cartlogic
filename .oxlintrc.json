@@ -1,0 +1,44 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": { "correctness": "off" },
+  "plugins": ["jsdoc"],
+  "jsPlugins": [{ "name": "jsdoc-js", "specifier": "eslint-plugin-jsdoc" }],
+  "ignorePatterns": ["dist/**", "coverage/**", "node_modules/**", "test/*.test.ts"],
+  "rules": {
+    "jsdoc-js/require-jsdoc": [
+      "error",
+      {
+        "publicOnly": false,
+        "require": {
+          "FunctionDeclaration": true,
+          "ArrowFunctionExpression": true,
+          "FunctionExpression": true,
+          "MethodDefinition": true,
+          "ClassDeclaration": true
+        },
+        "contexts": [
+          "TSInterfaceDeclaration",
+          "TSTypeAliasDeclaration",
+          "TSPropertySignature",
+          "TSMethodSignature",
+          "PropertyDefinition",
+          "ExportNamedDeclaration > VariableDeclaration",
+          "ReturnStatement > ObjectExpression > Property[value.type=/^(ArrowFunctionExpression|FunctionExpression)$/]"
+        ]
+      }
+    ],
+    "jsdoc-js/require-description": "error",
+    "jsdoc-js/check-param-names": "error",
+    "jsdoc-js/no-types": "error",
+    "jsdoc-js/require-hyphen-before-param-description": "error",
+    "jsdoc/require-param": "error",
+    "jsdoc/require-param-name": "error",
+    "jsdoc/require-param-description": "error",
+    "jsdoc/require-returns": "error",
+    "jsdoc/require-returns-description": "error",
+    "jsdoc/require-throws-description": "error",
+    "jsdoc/check-tag-names": ["error", { "typed": true }],
+    "jsdoc/empty-tags": "error",
+    "jsdoc/no-defaults": "error"
+  }
+}
