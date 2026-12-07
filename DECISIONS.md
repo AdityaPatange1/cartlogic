@@ -372,6 +372,47 @@ CouponCounts. There is one model per file, plus an `index.ts` that maps how they
 - Comments can drift from behaviour. They reference the enforcing code and constraints by name
   so drift is easy to spot in review.
 
+### Decision: JSDoc on every element, enforced by oxlint with eslint-plugin-jsdoc
+
+**Context:** The code needed proper JSDoc throughout, especially the service layer, where the
+business rules live. Comments that no tool checks go missing on new code and drift on old code.
+
+**Options considered:**
+1. Write JSDoc by convention only.
+2. Use ESLint with typescript-eslint and eslint-plugin-jsdoc, the usual setup.
+3. Write a custom presence check as a test, using a TypeScript parser.
+4. Use oxlint (which parses TypeScript natively) with its built-in JSDoc rules, and load
+   eslint-plugin-jsdoc through oxlint's `jsPlugins` for the rules oxlint lacks.
+
+**Choice:** Option 4.
+- `npm run lint` runs JSDoc rules only (oxlint's correctness category is off, so this is not a
+  style overhaul).
+- **Presence:** `require-jsdoc` covers every function, arrow assigned to a variable, class,
+  method, class property, interface and interface member, type alias, exported constant, and
+  function-valued property of a returned object.
+- **Quality:** descriptions are required, `@param` names must match the signature (with
+  hyphens), `@returns` and `@throws` need descriptions, and JSDoc types are banned (TypeScript
+  provides them).
+- The lint is part of `npm run check`.
+
+**Why:**
+- Option 2 doesn't work here. TypeScript 7's npm package no longer exposes the compiler API that
+  typescript-eslint parses with, so ESLint can't read this project.
+- Option 3 would mean maintaining a bespoke parser and rules.
+- oxlint is fast, parses TypeScript itself, and runs the standard eslint-plugin-jsdoc rules, so the
+  conventions are the community's rather than invented. I verified the lint fails on a planted
+  undocumented function and on a misnamed `@param`.
+
+**Consequences:**
+- eslint-plugin-jsdoc depends on `@typescript-eslint/utils`, whose peer range is
+  `typescript < 6.1`, so `npm install` prints `ERESOLVE overriding peer dependency` warnings and
+  `npm ls` marks `typescript` as invalid. The rules in use run on oxlint's AST and never call the
+  TypeScript API. The warnings will disappear when typescript-eslint supports TypeScript 7.
+- oxlint's `jsPlugins` support is still young. If it regresses, the fallback is option 3.
+- Test files (`*.test.ts`) aren't linted. Their `describe`/`it` names already document intent.
+- Comments can still be *wrong* while present. Review catches that, and the agent guides require
+  updating JSDoc in the same commit as behaviour.
+
 ### Decision: Database constraints as a second line of defence
 
 **Context:** The service logic is the primary guard, but a guard that only exists in application
@@ -496,6 +537,7 @@ The full catalogue is in [`docs/API.md`](./docs/API.md#error-format) and
   services, enforced by an architecture test.
 - Domain models in `src/models/`, one per file, each documenting its lifecycle, fields and
   invariants. They are type-only, which the architecture test also enforces.
+- JSDoc on every element of `src/`, `scripts/` and the test helpers, enforced by `npm run lint`.
 - 98 tests: unit (money), schema constraints, repositories, per-feature HTTP tests, report
   reconciliation, concurrency and retry (HTTP and multi-connection), lock contention, OpenAPI
   (spec validity, staleness, routing, and contract-checker behaviour), and architecture rules.
