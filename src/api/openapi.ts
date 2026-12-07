@@ -13,7 +13,14 @@ import {
 import type { ZodType } from 'zod';
 import { ERROR_STATUS, type ErrorCode } from '../errors.ts';
 import { MAX_LINE_QUANTITY } from './requests.ts';
-import { AddItemRequest, CheckoutRequest, EmptyBody, UpdateItemRequest, UpdateProductRequest } from './requests.ts';
+import {
+  AddItemRequest,
+  CheckoutRequest,
+  CreateManualCouponRequest,
+  EmptyBody,
+  UpdateItemRequest,
+  UpdateProductRequest,
+} from './requests.ts';
 import {
   CartSchema,
   CouponListSchema,
@@ -72,6 +79,11 @@ const ERROR_DOCS: Record<ErrorCode, { summary: string; message: string; details?
     summary: 'Coupon was already used by another order',
     message: 'Coupon SAVE10-ZSSZY7WF has already been redeemed',
     details: { couponCode: 'SAVE10-ZSSZY7WF' },
+  },
+  COUPON_CODE_TAKEN: {
+    summary: 'Another coupon already uses this code',
+    message: 'Coupon code WELCOME20 is already taken',
+    details: { code: 'WELCOME20' },
   },
   MILESTONE_NOT_REACHED: {
     summary: 'No order milestone reached yet',
@@ -381,6 +393,15 @@ operation({
   request: jsonBody(EmptyBody, 'No fields; may be omitted.', false),
   success: [{ status: 201, description: 'The generated coupon.', schema: CouponSchema }],
   errors: [...WITH_BODY, ...WRITES, 'MILESTONE_NOT_REACHED', 'MILESTONE_ALREADY_REWARDED'],
+});
+operation({
+  method: 'post', path: '/admin/coupons/manual', operationId: 'createManualCoupon', tags: ['Admin'], summary: 'Issue a coupon outside the milestone scheme',
+  admin: true,
+  description:
+    'Creates a single-use coupon at any time, with the percent off you choose and, optionally, your own code (case-insensitive; stored upper-case). Without a code, a random `SAVE{percent}-XXXXXXXX` code is generated. Manual coupons have `kind: manual` and `milestone: null`; they never count toward or against milestone rewards, and redeem at checkout exactly like milestone coupons. Retrying with the same custom code is safe (the retry gets `COUPON_CODE_TAKEN`); retrying without one creates another coupon.',
+  request: jsonBody(CreateManualCouponRequest, 'Percent off, and an optional custom code.'),
+  success: [{ status: 201, description: 'The new coupon.', schema: CouponSchema }],
+  errors: [...WITH_BODY, ...WRITES, 'COUPON_CODE_TAKEN'],
 });
 operation({
   method: 'get', path: '/admin/coupons', operationId: 'listCoupons', tags: ['Admin'], summary: 'List coupons', admin: true,

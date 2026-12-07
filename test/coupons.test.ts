@@ -164,4 +164,73 @@ describe('coupons', () => {
       expect(res.body).toMatchObject({ subtotalCents: 3333, discountCents: 3333, totalCents: 0 });
     });
   });
+
+  describe('manual coupons', () => {
+    const issue = (body: object) => request(ctx.app).post('/admin/coupons/manual').send(body);
+
+    it('issues a coupon with the chosen percent and a random code, before any orders', async () => {
+      const res = await issue({ discountPercent: 25 });
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({ kind: 'manual', milestone: null, discountPercent: 25, status: 'available' });
+      expect(res.body.code).toMatch(/^SAVE25-[A-Z2-9]{8}$/);
+    });
+
+    it('accepts a custom code, stored upper-case and matched case-insensitively at checkout', async () => {
+      const res = await issue({ discountPercent: 20, code: ' welcome20 ' });
+      expect(res.body.code).toBe('WELCOME20');
+
+      const cartId = await cartWith({ 'denim-jacket': 1 }); // 7950
+      const order = await request(ctx.app).post(`/carts/${cartId}/checkout`).send({ couponCode: 'Welcome20' });
+      expect(order.status).toBe(201);
+      expect(order.body.discount).toEqual({ couponCode: 'WELCOME20', percent: 20, amountCents: 1590 });
+
+      const reuse = await request(ctx.app)
+        .post(`/carts/${await cartWith({ 'classic-tee': 1 })}/checkout`)
+        .send({ couponCode: 'WELCOME20' });
+      expect(reuse.body.error.code).toBe('COUPON_ALREADY_REDEEMED');
+    });
+
+    it('rejects a custom code that is already taken, in any case', async () => {
+      await issue({ discountPercent: 20, code: 'WELCOME20' });
+      const again = await issue({ discountPercent: 50, code: 'welcome20' });
+      expect(again.status).toBe(409);
+      expect(again.body.error).toMatchObject({ code: 'COUPON_CODE_TAKEN', details: { code: 'WELCOME20' } });
+
+      await placeOrders(3);
+      const milestoneCode = (await generate()).body.code as string;
+      expect((await issue({ discountPercent: 5, code: milestoneCode })).body.error.code).toBe('COUPON_CODE_TAKEN');
+    });
+
+    it.each([
+      [{}, 'discountPercent'],
+      [{ discountPercent: 0 }, 'discountPercent'],
+      [{ discountPercent: 101 }, 'discountPercent'],
+      [{ discountPercent: 12.5 }, 'discountPercent'],
+      [{ discountPercent: '10' }, 'discountPercent'],
+      [{ discountPercent: 10, code: 'AB' }, 'code'],
+      [{ discountPercent: 10, code: '-WELCOME' }, 'code'],
+      [{ discountPercent: 10, code: 'HELLO WORLD' }, 'code'],
+      [{ discountPercent: 10, code: 'X'.repeat(33) }, 'code'],
+      [{ discountPercent: 10, milestone: 5 }, 'milestone'],
+    ])('rejects invalid body %j', async (body, field) => {
+      const res = await issue(body);
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatchObject({ code: 'VALIDATION_ERROR', details: { field } });
+      expect(couponCount()).toBe(0);
+    });
+
+    it('never counts toward or against milestone rewards', async () => {
+      await issue({ discountPercent: 15 });
+      expect((await generate()).body.error.code).toBe('MILESTONE_NOT_REACHED');
+
+      await placeOrders(3);
+      await issue({ discountPercent: 15 });
+      const milestone = await generate();
+      expect(milestone.status).toBe(201);
+      expect(milestone.body).toMatchObject({ kind: 'milestone', milestone: 3 });
+
+      const report = (await request(ctx.app).get('/admin/report')).body;
+      expect(report.rewards).toMatchObject({ latestMilestone: 3, latestMilestoneRewarded: true });
+    });
+  });
 });

@@ -3,6 +3,7 @@
  *
  * Every nth placed order reaches a milestone. An admin can then generate one x% coupon,
  * but only for the latest milestone. Older unrewarded ones are forfeited.
+ * Admins can also issue manual coupons at any time; those never touch milestones.
  * Redemption happens in checkout.
  */
 import { randomInt } from 'node:crypto';
@@ -37,6 +38,22 @@ function generateCode(discountPercent: number): string {
   let suffix = '';
   for (let i = 0; i < 8; i++) suffix += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
   return `SAVE${discountPercent}-${suffix}`;
+}
+
+/**
+ * A random code that no coupon uses yet. Collisions are astronomically rare, but a custom code
+ * could happen to match, so check rather than hope.
+ *
+ * @param store - Data store (call inside `store.write`).
+ * @param discountPercent - Shown in the prefix.
+ * @returns An unused code.
+ */
+function unusedCode(store: DataStore, discountPercent: number): string {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = generateCode(discountPercent);
+    if (!store.coupons.findByCode(code)) return code;
+  }
+  throw new Error('Could not generate an unused coupon code');
 }
 
 /**
@@ -123,10 +140,53 @@ export function generateCoupon(store: DataStore, config: CouponConfig): CouponVi
     }
 
     const coupon: Coupon = {
-      code: generateCode(config.discountPercent),
+      code: unusedCode(store, config.discountPercent),
       kind: 'milestone',
       milestone: status.latestMilestone,
       discountPercent: config.discountPercent,
+      createdAt: new Date().toISOString(),
+      redeemedOrderId: null,
+      redeemedAt: null,
+    };
+    store.coupons.insert(coupon);
+    return toCouponView(coupon);
+  });
+}
+
+/** What an admin specifies for a manual coupon. */
+export interface ManualCouponRequest {
+  /** Percent off, 1–100. */
+  discountPercent: number;
+  /** Custom code (any case); omit for a random one. */
+  code?: string | undefined;
+}
+
+/**
+ * Issue a coupon outside the milestone scheme (`POST /admin/coupons/manual`).
+ * It redeems like any coupon but never counts toward milestones.
+ *
+ * @param store - Data store.
+ * @param request - Percent off, and an optional custom code.
+ * @returns The new coupon.
+ * @throws AppError COUPON_CODE_TAKEN (409) if the custom code is already in use.
+ */
+export function createManualCoupon(store: DataStore, request: ManualCouponRequest): CouponView {
+  return store.write(() => {
+    let code: string;
+    if (request.code === undefined) {
+      code = unusedCode(store, request.discountPercent);
+    } else {
+      code = normalizeCouponCode(request.code);
+      if (store.coupons.findByCode(code)) {
+        throw new AppError('COUPON_CODE_TAKEN', `Coupon code ${code} is already taken`, { code });
+      }
+    }
+
+    const coupon: Coupon = {
+      code,
+      kind: 'manual',
+      milestone: null,
+      discountPercent: request.discountPercent,
       createdAt: new Date().toISOString(),
       redeemedOrderId: null,
       redeemedAt: null,

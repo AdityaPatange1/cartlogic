@@ -62,6 +62,29 @@ export const CheckoutRequest = z
   })
   .openapi('CheckoutRequest', { description: 'The body may be omitted entirely for a checkout without a coupon.' });
 
+/** Message for an invalid coupon percentage. */
+const PERCENT_MESSAGE = 'discountPercent must be an integer between 1 and 100';
+
+/** Message for an invalid custom coupon code. */
+const CODE_MESSAGE = 'code must be 3–32 letters, digits or hyphens, starting with a letter or digit';
+
+/** `POST /admin/coupons/manual` body: the percent off (required) and an optional custom code. */
+export const CreateManualCouponRequest = z
+  .strictObject({
+    discountPercent: z
+      .int({ error: PERCENT_MESSAGE })
+      .min(1, { error: PERCENT_MESSAGE })
+      .max(100, { error: PERCENT_MESSAGE })
+      .openapi({ description: 'Percent off the order subtotal.', example: 20 }),
+    code: z
+      .string({ error: CODE_MESSAGE })
+      .trim()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9-]{2,31}$/, { error: CODE_MESSAGE })
+      .optional()
+      .openapi({ description: 'Custom code (case-insensitive). Omit for a random one.', example: 'WELCOME20' }),
+  })
+  .openapi('CreateManualCouponRequest');
+
 /** `PATCH /admin/products/:productId` body: new price and/or stock. */
 export const UpdateProductRequest = z
   .strictObject({

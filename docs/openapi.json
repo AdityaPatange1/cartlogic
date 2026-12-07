@@ -119,6 +119,7 @@
           "CART_ALREADY_CHECKED_OUT",
           "INSUFFICIENT_INVENTORY",
           "COUPON_ALREADY_REDEEMED",
+          "COUPON_CODE_TAKEN",
           "MILESTONE_NOT_REACHED",
           "MILESTONE_ALREADY_REWARDED",
           "CART_EMPTY",
@@ -603,6 +604,28 @@
           "createdAt",
           "redeemedOrderId",
           "redeemedAt"
+        ],
+        "additionalProperties": false
+      },
+      "CreateManualCouponRequest": {
+        "type": "object",
+        "properties": {
+          "discountPercent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Percent off the order subtotal.",
+            "example": 20
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{2,31}$",
+            "description": "Custom code (case-insensitive). Omit for a random one.",
+            "example": "WELCOME20"
+          }
+        },
+        "required": [
+          "discountPercent"
         ],
         "additionalProperties": false
       },
@@ -2430,6 +2453,157 @@
                       "error": {
                         "code": "INTERNAL_ERROR",
                         "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/coupons/manual": {
+      "post": {
+        "operationId": "createManualCoupon",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Issue a coupon outside the milestone scheme",
+        "description": "**Administrative operation.** Authentication is out of scope for this exercise; in production this route sits behind admin auth.\n\nCreates a single-use coupon at any time, with the percent off you choose and, optionally, your own code (case-insensitive; stored upper-case). Without a code, a random `SAVE{percent}-XXXXXXXX` code is generated. Manual coupons have `kind: manual` and `milestone: null`; they never count toward or against milestone rewards, and redeem at checkout exactly like milestone coupons. Retrying with the same custom code is safe (the retry gets `COUPON_CODE_TAKEN`); retrying without one creates another coupon.",
+        "x-administrative": true,
+        "requestBody": {
+          "description": "Percent off, and an optional custom code.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateManualCouponRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new coupon.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Coupon"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: Body is not valid JSON\n\n`VALIDATION_ERROR`: Body has the wrong shape, an invalid value or unknown fields",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INVALID_JSON": {
+                    "summary": "Body is not valid JSON",
+                    "value": {
+                      "error": {
+                        "code": "INVALID_JSON",
+                        "message": "Request body is not valid JSON"
+                      }
+                    }
+                  },
+                  "VALIDATION_ERROR": {
+                    "summary": "Body has the wrong shape, an invalid value or unknown fields",
+                    "value": {
+                      "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "quantity must be an integer between 1 and 1000",
+                        "details": {
+                          "field": "quantity",
+                          "issues": [
+                            {
+                              "path": "quantity",
+                              "message": "quantity must be an integer between 1 and 1000"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`COUPON_CODE_TAKEN`: Another coupon already uses this code",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "COUPON_CODE_TAKEN": {
+                    "summary": "Another coupon already uses this code",
+                    "value": {
+                      "error": {
+                        "code": "COUPON_CODE_TAKEN",
+                        "message": "Coupon code WELCOME20 is already taken",
+                        "details": {
+                          "code": "WELCOME20"
+                        }
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Unexpected failure; nothing partial was committed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "Unexpected failure; nothing partial was committed",
+                    "value": {
+                      "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Internal server error"
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`SERVICE_BUSY`: Database write lock not acquired in time; safe to retry (see Retry-After)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer",
+                  "example": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "examples": {
+                  "SERVICE_BUSY": {
+                    "summary": "Database write lock not acquired in time; safe to retry (see Retry-After)",
+                    "value": {
+                      "error": {
+                        "code": "SERVICE_BUSY",
+                        "message": "The store is busy, please retry the request",
+                        "details": {
+                          "retryable": true
+                        }
                       }
                     }
                   }

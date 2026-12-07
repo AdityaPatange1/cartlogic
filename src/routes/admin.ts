@@ -4,8 +4,8 @@
 import { Router } from 'express';
 import type { Config } from '../config.ts';
 import type { DataStore } from '../db/store.ts';
-import { EmptyBody, UpdateProductRequest } from '../api/requests.ts';
-import { generateCoupon, listCoupons } from '../services/coupons.ts';
+import { CreateManualCouponRequest, EmptyBody, UpdateProductRequest } from '../api/requests.ts';
+import { createManualCoupon, generateCoupon, listCoupons } from '../services/coupons.ts';
 import { listOrders } from '../services/orders.ts';
 import { updateProduct } from '../services/products.ts';
 import { salesReport } from '../services/reports.ts';
@@ -31,6 +31,12 @@ export function adminRoutes(store: DataStore, config: Config): Router {
   router.post('/coupons', (req, res) => {
     parseBody(EmptyBody, req.body, { optional: true });
     res.status(201).json(generateCoupon(store, config.coupon));
+  });
+
+  /** `POST /admin/coupons/manual`: issue a coupon with any percent and an optional custom code. 201, or 409. */
+  router.post('/coupons/manual', (req, res) => {
+    const request = parseBody(CreateManualCouponRequest, req.body);
+    res.status(201).json(createManualCoupon(store, request));
   });
 
   /** `GET /admin/coupons`: list coupons and their status. 200 `{ coupons }`. */
