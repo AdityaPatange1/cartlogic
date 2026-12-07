@@ -27,6 +27,10 @@ export function salesReport(store: DataStore, config: CouponConfig): SalesReport
     const lineGross = products.reduce((sum, p) => sum + p.grossRevenueCents, 0);
     invariant(lineGross === totals.grossCents, 'sum of order lines differs from sum of order subtotals');
     invariant(totals.grossCents - totals.discountCents === totals.netCents, 'gross - discounts != net');
+    invariant(
+      coupons.milestoneGenerated + coupons.manualGenerated === coupons.generated,
+      'coupon kinds do not add up to the total',
+    );
 
     return {
       generatedAt: new Date().toISOString(),
@@ -39,7 +43,12 @@ export function salesReport(store: DataStore, config: CouponConfig): SalesReport
         grossRevenueCents: p.grossRevenueCents,
       })),
       revenue: { grossCents: totals.grossCents, discountCents: totals.discountCents, netCents: totals.netCents },
-      coupons: { generated: coupons.generated, available: coupons.available, redeemed: coupons.redeemed },
+      coupons: {
+        generated: coupons.generated,
+        available: coupons.available,
+        redeemed: coupons.redeemed,
+        byKind: { milestone: coupons.milestoneGenerated, manual: coupons.manualGenerated },
+      },
       rewards: rewardsStatus(store, config),
     };
   });

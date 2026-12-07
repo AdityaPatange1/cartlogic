@@ -804,12 +804,36 @@
             "type": "integer",
             "minimum": 0,
             "example": 1
+          },
+          "byKind": {
+            "type": "object",
+            "properties": {
+              "milestone": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Earned by order milestones.",
+                "example": 1
+              },
+              "manual": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Issued manually by an admin.",
+                "example": 0
+              }
+            },
+            "required": [
+              "milestone",
+              "manual"
+            ],
+            "additionalProperties": false,
+            "description": "How many of the generated coupons are of each kind."
           }
         },
         "required": [
           "generated",
           "available",
-          "redeemed"
+          "redeemed",
+          "byKind"
         ],
         "additionalProperties": false
       },

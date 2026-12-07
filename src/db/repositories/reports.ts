@@ -30,7 +30,9 @@ export function reportRepository(db: DB) {
   const couponCounts = db.prepare(
     `SELECT COUNT(*) AS generated,
             COALESCE(SUM(CASE WHEN redeemed_order_id IS NULL THEN 1 ELSE 0 END), 0) AS available,
-            COALESCE(SUM(CASE WHEN redeemed_order_id IS NULL THEN 0 ELSE 1 END), 0) AS redeemed
+            COALESCE(SUM(CASE WHEN redeemed_order_id IS NULL THEN 0 ELSE 1 END), 0) AS redeemed,
+            COALESCE(SUM(CASE WHEN kind = 'milestone' THEN 1 ELSE 0 END), 0)        AS milestoneGenerated,
+            COALESCE(SUM(CASE WHEN kind = 'manual' THEN 1 ELSE 0 END), 0)           AS manualGenerated
        FROM coupons`,
   );
 
@@ -50,9 +52,9 @@ export function reportRepository(db: DB) {
     orderTotals: (): OrderTotals => orderTotals.get() as OrderTotals,
 
     /**
-     * Coupon counts by status.
+     * Coupon counts by status and by kind.
      *
-     * @returns Generated, available and redeemed.
+     * @returns Generated, available, redeemed, and generated per kind.
      */
     couponCounts: (): CouponCounts => couponCounts.get() as CouponCounts,
   };

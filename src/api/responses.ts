@@ -216,6 +216,12 @@ export const SalesReportSchema = z
         generated: z.int().min(0).openapi({ example: 1 }),
         available: z.int().min(0).openapi({ example: 0 }),
         redeemed: z.int().min(0).openapi({ example: 1 }),
+        byKind: z
+          .strictObject({
+            milestone: z.int().min(0).openapi({ description: 'Earned by order milestones.', example: 1 }),
+            manual: z.int().min(0).openapi({ description: 'Issued manually by an admin.', example: 0 }),
+          })
+          .openapi({ description: 'How many of the generated coupons are of each kind.' }),
       })
       .openapi('CouponCounts'),
     rewards: RewardsStatusSchema,

@@ -25,7 +25,7 @@ describe('admin report', () => {
     expect(res.body).toMatchObject({
       totalOrders: 0,
       revenue: { grossCents: 0, discountCents: 0, netCents: 0 },
-      coupons: { generated: 0, available: 0, redeemed: 0 },
+      coupons: { generated: 0, available: 0, redeemed: 0, byKind: { milestone: 0, manual: 0 } },
       rewards: { nthOrder: 2, ordersPlaced: 0, latestMilestone: 0, eligibleForGeneration: false, ordersUntilNextMilestone: 2 },
     });
     expect(res.body.products.every((p: { quantitySold: number }) => p.quantitySold === 0)).toBe(true);
@@ -63,7 +63,7 @@ describe('admin report', () => {
       expect(p.quantitySold).toBe(fromOrders);
     }
 
-    expect(report.coupons).toEqual({ generated: 1, available: 0, redeemed: 1 });
+    expect(report.coupons).toEqual({ generated: 1, available: 0, redeemed: 1, byKind: { milestone: 1, manual: 0 } });
     expect(report.coupons.generated).toBe(coupons.length);
     expect(report.coupons.redeemed).toBe(coupons.filter((c) => c.status === 'redeemed').length);
   });
@@ -83,5 +83,21 @@ describe('admin report', () => {
     // In particular, reporting an eligible milestone does not generate a coupon.
     expect(a.rewards.eligibleForGeneration).toBe(true);
     expect(a.coupons.generated).toBe(0);
+  });
+
+  it('counts manual coupons and breaks coupons down by kind', async () => {
+    await checkout({ 'classic-tee': 1 });
+    await checkout({ 'classic-tee': 1 });
+    await request(ctx.app).post('/admin/coupons'); // milestone 2
+    const manual = (await request(ctx.app).post('/admin/coupons/manual').send({ discountPercent: 50 })).body.code;
+    await request(ctx.app).post('/admin/coupons/manual').send({ discountPercent: 5, code: 'SPARE' });
+    await checkout({ 'denim-jacket': 1 }, manual); // 7950, 50% off
+
+    const report = (await request(ctx.app).get('/admin/report')).body;
+    const coupons = (await request(ctx.app).get('/admin/coupons')).body.coupons as { kind: string; status: string }[];
+
+    expect(report.coupons).toEqual({ generated: 3, available: 2, redeemed: 1, byKind: { milestone: 1, manual: 2 } });
+    expect(report.coupons.byKind.manual).toBe(coupons.filter((c) => c.kind === 'manual').length);
+    expect(report.revenue.discountCents).toBe(3975);
   });
 });
