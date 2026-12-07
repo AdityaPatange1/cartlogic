@@ -1,7 +1,5 @@
 /**
- * The Express application factory: wires middleware, documentation, routers and the error handler
- * around a database connection. It has no side effects (no `listen`, no global state), so tests can
- * build any number of isolated apps.
+ * Builds the Express app. No side effects, so tests can create as many as they like.
  */
 import express, { type ErrorRequestHandler, type Express } from 'express';
 import swaggerUi from 'swagger-ui-express';
@@ -17,43 +15,33 @@ import { cartRoutes } from './routes/carts.ts';
 import { orderRoutes } from './routes/orders.ts';
 import { productRoutes } from './routes/products.ts';
 
-/** Everything the app needs from its environment. */
+/** What the app needs. */
 export interface AppDeps {
-  /** Open, migrated database connection. The caller owns it and closes it. */
+  /** Open, migrated connection (the caller closes it). */
   db: DB;
-  /** Application configuration (port is ignored here; coupon settings are used). */
+  /** App configuration. */
   config: Config;
   /** Check every JSON response against the OpenAPI contract (enabled in tests). */
   validateResponses?: boolean;
 }
 
-/** Shape of errors raised by Express and body-parser before routing (bad JSON, oversized body). */
+/** Errors raised by Express before routing. */
 interface HttpError extends Error {
-  /** HTTP status suggested by the middleware, e.g. 413 for an oversized body. */
+  /** Suggested status, e.g. 413. */
   status?: number;
-  /** body-parser error type, e.g. `entity.parse.failed` for malformed JSON. */
+  /** body-parser error type, e.g. `entity.parse.failed`. */
   type?: string;
 }
 
 /**
- * Build the HTTP application.
+ * Build the app: JSON parsing, health and docs routes, the domain routers, a 404 fallback and
+ * one error handler that renders every failure the same way.
  *
- * Request pipeline, in order:
- * 1. Optional contract checking of every JSON response (tests only).
- * 2. A JSON body parser (100 kB limit).
- * 3. Meta routes: `/`, `/health`, `/openapi.json`, and Swagger UI at `/docs`.
- * 4. Domain routers: `/products`, `/carts`, `/orders`, `/admin`.
- * 5. A `NOT_FOUND` fallback for unknown routes.
- * 6. The error handler, which renders every failure in the standard error envelope.
- *
- * @example
- * const app = createApp({ db: openDatabase(':memory:'), config, validateResponses: true });
- *
- * @param deps - The app's dependencies.
- * @param deps.db - Open, migrated database connection.
- * @param deps.config - Application configuration.
- * @param deps.validateResponses - Check every JSON response against the OpenAPI contract (tests).
- * @returns The configured Express app. Call `listen` on it, or pass it to Supertest.
+ * @param deps - Dependencies.
+ * @param deps.db - Database connection.
+ * @param deps.config - Configuration.
+ * @param deps.validateResponses - Check responses against the OpenAPI contract (tests).
+ * @returns The Express app.
  */
 export function createApp({ db, config, validateResponses: checkContract = false }: AppDeps): Express {
   const app = express();
@@ -67,13 +55,13 @@ export function createApp({ db, config, validateResponses: checkContract = false
     res.json({ message: 'Hello, World!' });
   });
 
-  /** `GET /health`: liveness, including a database round trip. */
+  /** `GET /health`: also checks the database. */
   app.get('/health', (_req, res) => {
     store.ping();
     res.json({ status: 'ok', database: 'ok' });
   });
 
-  /** The OpenAPI document, served as JSON and through Swagger UI. */
+  /** Served as JSON and as Swagger UI. */
   const spec = openApiDocument();
   app.get('/openapi.json', (_req, res) => {
     res.json(spec);
@@ -85,22 +73,19 @@ export function createApp({ db, config, validateResponses: checkContract = false
   app.use('/orders', orderRoutes(store));
   app.use('/admin', adminRoutes(store, config));
 
-  /** Fallback: any unmatched route is `404 NOT_FOUND` in the standard envelope. */
+  /** Anything unmatched is a 404. */
   app.use((req, _res, next) => {
     next(new AppError('NOT_FOUND', `Route ${req.method} ${req.path} not found`));
   });
 
   /**
-   * Render any error as `{ error: { code, message, details? } }` with the code's status:
-   * - `AppError` is rendered as is.
-   * - `DatabaseBusyError` becomes `503 SERVICE_BUSY` with `Retry-After: 1`.
-   * - Malformed JSON becomes `400 INVALID_JSON`, and an oversized body `400 VALIDATION_ERROR`.
-   * - Anything else is logged and becomes `500 INTERNAL_ERROR`, without leaking internals.
+   * Render any error as `{ error: { code, message, details? } }`. Busy database → 503, bad JSON
+   * → 400, anything unexpected → a logged 500 that leaks nothing.
    *
-   * @param err - Whatever was thrown or passed to `next`.
-   * @param _req - The request (unused).
-   * @param res - The response to write.
-   * @param _next - Required for Express to recognise an error handler (unused).
+   * @param err - What was thrown.
+   * @param _req - Unused.
+   * @param res - The response.
+   * @param _next - Unused, but Express needs four arguments to spot an error handler.
    */
   const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, _next) => {
     let appError: AppError;

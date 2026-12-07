@@ -1,14 +1,13 @@
 /**
- * Request body schemas. Each one validates incoming JSON at runtime (via `parseBody`) and documents
- * the body in the OpenAPI spec, so the two can never disagree. Bodies are strict objects: unknown
- * fields are rejected, not ignored.
+ * Request body schemas. Each validates input and documents it in the spec.
+ * Bodies are strict: unknown fields are rejected, not ignored.
  */
 import { z } from './zod.ts';
 
 /** Upper bound on a single cart line. Catches typos and keeps money arithmetic far from overflow. */
 export const MAX_LINE_QUANTITY = 1000;
 
-/** The single validation message for every invalid quantity (wrong type, too small, too large). */
+/** One message for every bad quantity. */
 const QUANTITY_MESSAGE = `quantity must be an integer between 1 and ${MAX_LINE_QUANTITY}`;
 
 /** A cart line quantity: a JSON integer in [1, MAX_LINE_QUANTITY]. Numeric strings are rejected. */
@@ -18,7 +17,7 @@ const Quantity = z
   .max(MAX_LINE_QUANTITY, { error: QUANTITY_MESSAGE })
   .openapi({ description: 'Units of the product in this cart line.', example: 2 });
 
-/** A product id in a request body: a non-empty string, trimmed. Existence is checked by the service. */
+/** A non-empty product id. */
 const ProductIdField = z
   .string({ error: 'productId must be a non-empty string' })
   .trim()
@@ -26,10 +25,10 @@ const ProductIdField = z
   .openapi({ description: 'Product id (slug).', example: 'classic-tee' });
 
 /**
- * Build a schema for a non-negative JSON integer field, with a field-specific error message.
+ * A non-negative integer field.
  *
- * @param field - Field name, used in the validation message.
- * @returns A Zod integer schema with a minimum of 0.
+ * @param field - Field name for the message.
+ * @returns The schema.
  */
 const NonNegativeInt = (field: string) =>
   z.int({ error: `${field} must be a non-negative integer` }).min(0, { error: `${field} must be a non-negative integer` });
@@ -48,11 +47,7 @@ export const AddItemRequest = z
 /** Body of `PATCH /carts/:cartId/items/:productId`: the line's new absolute quantity. */
 export const UpdateItemRequest = z.strictObject({ quantity: Quantity }).openapi('UpdateItemRequest');
 
-/**
- * Body of `POST /carts/:cartId/checkout`. It is optional, and only an optional coupon code may be
- * given. Rejecting unknown fields matters most here: a misspelt `coupon` field would otherwise mean
- * a silent full-price checkout.
- */
+/** `POST /carts/:cartId/checkout` body: an optional coupon. A typo'd field is an error, not a silent full-price order. */
 export const CheckoutRequest = z
   .strictObject({
     couponCode: z
@@ -67,7 +62,7 @@ export const CheckoutRequest = z
   })
   .openapi('CheckoutRequest', { description: 'The body may be omitted entirely for a checkout without a coupon.' });
 
-/** Body of `PATCH /admin/products/:productId`: new price and/or absolute inventory. At least one is required. */
+/** `PATCH /admin/products/:productId` body: new price and/or stock. */
 export const UpdateProductRequest = z
   .strictObject({
     priceCents: NonNegativeInt('priceCents')

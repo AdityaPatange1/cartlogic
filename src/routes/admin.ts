@@ -1,9 +1,5 @@
 /**
- * HTTP routes for administrative operations, mounted at `/admin`.
- *
- * Everything under `/admin` is privileged. Authentication is out of scope for this exercise. In
- * production this router would sit behind an auth middleware, and this mount point is where it
- * would go.
+ * Admin routes, mounted at `/admin`. No auth in this exercise; it would go on this router.
  */
 import { Router } from 'express';
 import type { Config } from '../config.ts';
@@ -18,9 +14,9 @@ import { parseBody } from '../validation.ts';
 /**
  * Build the admin router.
  *
- * @param store - Data store passed to the services.
- * @param config - Application config. The coupon settings (n and x) drive generation and reporting.
- * @returns An Express router to mount at `/admin`.
+ * @param store - Data store.
+ * @param config - Configuration (coupon settings).
+ * @returns The router.
  */
 export function adminRoutes(store: DataStore, config: Config): Router {
   const router = Router();

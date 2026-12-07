@@ -1,16 +1,15 @@
 /**
- * HTTP routes for placed orders, mounted at `/orders`.
+ * Routes mounted at `/orders`.
  */
 import { Router } from 'express';
 import type { DataStore } from '../db/store.ts';
 import { getOrder } from '../services/orders.ts';
 
 /**
- * Build the orders router. Orders are created only by checkout (see the cart routes), so this
- * router is read-only.
+ * Build the router.
  *
- * @param store - Data store passed to the order service.
- * @returns An Express router to mount at `/orders`.
+ * @param store - Data store.
+ * @returns The router.
  */
 export function orderRoutes(store: DataStore): Router {
   const router = Router();

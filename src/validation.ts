@@ -1,6 +1,5 @@
 /**
- * Request body validation: runs a Zod schema from src/api/requests.ts and translates failures into
- * the API's `VALIDATION_ERROR` contract.
+ * Request body validation, reporting failures in the API's error format.
  */
 import type { z } from 'zod';
 import { AppError } from './errors.ts';
@@ -8,10 +7,10 @@ import { AppError } from './errors.ts';
 export { MAX_LINE_QUANTITY } from './api/requests.ts';
 
 /**
- * List the fields an object schema accepts, for the "unknown field" error details.
+ * The fields an object schema accepts.
  *
- * @param schema - The body schema.
- * @returns The schema's field names, or `undefined` for non-object schemas.
+ * @param schema - Body schema.
+ * @returns Field names, or undefined for non-object schemas.
  */
 function allowedFields(schema: z.ZodType): string[] | undefined {
   const shape = (schema as { shape?: Record<string, unknown> }).shape;
@@ -19,15 +18,12 @@ function allowedFields(schema: z.ZodType): string[] | undefined {
 }
 
 /**
- * Translate a Zod failure into the API's `VALIDATION_ERROR` contract.
+ * Turn a Zod failure into a `VALIDATION_ERROR`. The first issue sets the message and
+ * `details.field`; every issue is listed in `details.issues`.
  *
- * The *first* issue decides the message and `details.field`. Every issue is listed in
- * `details.issues` as `{ path, message }`. Unknown fields also report `unknownFields` and
- * `allowedFields`. A non-object body (or a missing required body) is reported with `field: null`.
- *
- * @param error - The Zod error from `safeParse`.
- * @param schema - The schema that rejected the body (used for `allowedFields`).
- * @returns The AppError to throw (status 400).
+ * @param error - The Zod error.
+ * @param schema - The schema that rejected the body.
+ * @returns The error to throw.
  */
 function toValidationError(error: z.ZodError, schema: z.ZodType): AppError {
   const issues = error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
@@ -49,19 +45,14 @@ function toValidationError(error: z.ZodError, schema: z.ZodType): AppError {
 }
 
 /**
- * Validate a JSON request body against its Zod schema (the same schema that documents it in the
- * OpenAPI spec) and return the parsed, typed value.
+ * Validate a request body against its schema and return the typed result.
  *
- * @example
- * const { productId, quantity } = parseBody(AddItemRequest, req.body);
- * const { couponCode } = parseBody(CheckoutRequest, req.body, { optional: true });
- *
- * @param schema - Body schema from src/api/requests.ts.
- * @param body - The parsed JSON body (`req.body`). It is `undefined` when no JSON body was sent.
- * @param options - Parsing options.
- * @param options.optional - Treat a missing body as `{}` (for operations whose body may be omitted).
- * @returns The validated body, with strings trimmed per the schema.
- * @throws AppError `VALIDATION_ERROR` (400) when the body doesn't match the schema, including unknown fields.
+ * @param schema - Body schema from `src/api/requests.ts`.
+ * @param body - `req.body` (undefined when nothing was sent).
+ * @param options - Options.
+ * @param options.optional - Treat a missing body as `{}`.
+ * @returns The validated body.
+ * @throws AppError VALIDATION_ERROR (400), including for unknown fields.
  */
 export function parseBody<S extends z.ZodType>(schema: S, body: unknown, { optional = false } = {}): z.output<S> {
   const input = body === undefined && optional ? {} : body;

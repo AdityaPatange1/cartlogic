@@ -1,19 +1,16 @@
 /**
- * Response schemas. Service return types are derived from these (`z.infer`), so the compiler
- * rejects any drift between what the code returns and what the OpenAPI document promises. The
- * contract tests additionally validate real responses against them at runtime.
- *
- * Objects are strict: an undocumented field in a response is a contract violation.
+ * Response schemas. Service return types are inferred from them, so code and spec can't drift.
+ * Objects are strict: an undocumented field is a contract violation.
  */
 import { ERROR_STATUS, type ErrorCode } from '../errors.ts';
 import { z } from './zod.ts';
 
 /**
- * Build a schema for a money amount: a non-negative integer number of cents.
+ * A non-negative amount in cents.
  *
- * @param description - What the amount means. The unit note is appended automatically.
- * @param example - Example value for the spec.
- * @returns A Zod integer schema with a minimum of 0.
+ * @param description - What it is.
+ * @param example - Example value.
+ * @returns The schema.
  */
 const Cents = (description: string, example: number) =>
   z.int().min(0).openapi({ description: `${description} Integer minor units (cents).`, example });
@@ -21,10 +18,10 @@ const Cents = (description: string, example: number) =>
 /** ISO-8601 UTC timestamp string, as produced by `Date#toISOString()`. */
 const Timestamp = z.iso.datetime().openapi({ description: 'ISO-8601 UTC timestamp.', example: '2026-12-06T17:56:33.102Z' });
 /**
- * Build a schema for a UUID string (documented with `format: uuid`).
+ * A UUID string.
  *
- * @param example - Example UUID for the spec.
- * @returns A Zod string schema.
+ * @param example - Example value.
+ * @returns The schema.
  */
 const Uuid = (example: string) => z.string().openapi({ format: 'uuid', example });
 /** The single supported currency, echoed in every money-bearing response. */
@@ -33,7 +30,7 @@ const Currency = z.literal('USD').openapi({ description: 'ISO-4217 currency of e
 // ---------------------------------------------------------------------------------------------
 // Errors
 
-/** Every error code, as a non-empty tuple for `z.enum`. Derived from `ERROR_STATUS` so the two can't diverge. */
+/** All error codes, for `z.enum`. */
 const ERROR_CODES = Object.keys(ERROR_STATUS) as [ErrorCode, ...ErrorCode[]];
 
 /** Enum of every error code the API can return (component `ErrorCode`). */

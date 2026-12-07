@@ -1,9 +1,5 @@
 /**
- * HTTP routes for carts, their lines, and checkout, mounted at `/carts`.
- *
- * Each handler validates the body against its Zod schema (`parseBody`), calls the cart or checkout
- * service, and sends the result with the documented status. Service errors (`AppError`,
- * `DatabaseBusyError`) propagate to the app's error handler.
+ * Cart and checkout routes, mounted at `/carts`. Handlers validate, call a service, respond.
  */
 import { Router } from 'express';
 import type { DataStore } from '../db/store.ts';
@@ -15,8 +11,8 @@ import { parseBody } from '../validation.ts';
 /**
  * Build the carts router.
  *
- * @param store - Data store passed to the cart and checkout services.
- * @returns An Express router to mount at `/carts`.
+ * @param store - Data store.
+ * @returns The router.
  */
 export function cartRoutes(store: DataStore): Router {
   const router = Router();
@@ -50,13 +46,8 @@ export function cartRoutes(store: DataStore): Router {
   });
 
   /**
-   * `POST /carts/:cartId/checkout`: place the order, optionally with `{ couponCode }`.
-   *
-   * - 201 with the order when this request placed it.
-   * - 200 with the same order when the cart was already checked out by an equivalent earlier
-   *   request, so a retry after a timeout is safe.
-   *
-   * Both set `Location: /orders/{id}` and `Idempotent-Replayed: true|false`.
+   * `POST /carts/:cartId/checkout`: 201 with a new order, or 200 with the same order on a retry.
+   * Sets `Location` and `Idempotent-Replayed`.
    */
   router.post('/:cartId/checkout', (req, res) => {
     const { couponCode } = parseBody(CheckoutRequest, req.body, { optional: true });

@@ -1,10 +1,6 @@
 /**
- * The OpenAPI 3.1 description of the whole service, generated from the same Zod schemas that
- * validate requests (src/api/requests.ts) and type responses (src/api/responses.ts).
- *
- * Every operation is registered here with its documented statuses, schemas and error codes.
- * `OPERATIONS` exposes that table so the test suite can check every real response against it
- * (see src/api/contract.ts).
+ * Builds the OpenAPI 3.1 document from the same Zod schemas that validate requests and type
+ * responses. `OPERATIONS` keeps each endpoint's contract for the test-time response checks.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,10 +32,7 @@ import { z } from './zod.ts';
 // ---------------------------------------------------------------------------------------------
 // Error documentation: every code must be described here (enforced by the Record type).
 
-/**
- * Human documentation and a realistic example for every error code. The `Record<ErrorCode, …>` type
- * makes the compiler reject a new code that has no documentation.
- */
+/** A description and example for every error code. The type makes a new code without docs a compile error. */
 const ERROR_DOCS: Record<ErrorCode, { summary: string; message: string; details?: Record<string, unknown> }> = {
   INVALID_JSON: { summary: 'Body is not valid JSON', message: 'Request body is not valid JSON' },
   VALIDATION_ERROR: {
@@ -100,18 +93,16 @@ const ERROR_DOCS: Record<ErrorCode, { summary: string; message: string; details?
   },
 };
 
-/** The `Retry-After` header documented on every 503 response. */
+/** `Retry-After`, sent with every 503. */
 const RETRY_AFTER_HEADER = {
   'Retry-After': { description: 'Seconds to wait before retrying.', schema: { type: 'integer' as const, example: 1 } },
 };
 
 /**
- * Build error responses from a list of codes, grouped by the HTTP status each code maps to. A code
- * cannot be documented under the wrong status, and each status lists exactly its codes, with one
- * named example per code.
+ * Build error responses grouped by each code's status, so a code can't land under the wrong one.
  *
- * @param codes - Every error code the operation can return.
- * @returns OpenAPI response objects keyed by HTTP status.
+ * @param codes - Error codes the endpoint can return.
+ * @returns Responses keyed by status.
  */
 function errorResponses(codes: readonly ErrorCode[]): Record<number, ResponseConfig> {
   const byStatus = new Map<number, ErrorCode[]>();
@@ -141,56 +132,52 @@ function errorResponses(codes: readonly ErrorCode[]): Record<number, ResponseCon
 // ---------------------------------------------------------------------------------------------
 // Operation registry
 
-/** What the contract checker needs to know about each documented operation. */
+/** What the response checker needs to know about one endpoint. */
 export interface OperationContract {
-  /** Upper-case HTTP method, e.g. `POST`. */
+  /** HTTP method, e.g. `POST`. */
   method: string;
-  /** OpenAPI path template, e.g. `/carts/{cartId}/checkout`. */
+  /** Path template, e.g. `/carts/{cartId}`. */
   path: string;
-  /** Regular expression matching concrete request paths for this template. */
+  /** Matches real paths for the template. */
   matcher: RegExp;
-  /** status → JSON body schema (undefined for non-JSON responses). */
+  /** Body schema per status. */
   responses: Map<number, ZodType | undefined>;
-  /** status → error codes this operation documents for that status. */
+  /** Allowed error codes per status. */
   errorCodes: Map<number, Set<ErrorCode>>;
 }
 
-/** Collects every schema, parameter and path for the document generator. */
+/** Collects schemas, parameters and paths for the generator. */
 const registry = new OpenAPIRegistry();
 
-/** Every registered operation, in registration order. The contract checker reads this table. */
+/** Every registered endpoint. */
 export const OPERATIONS: OperationContract[] = [];
 
-/** Error codes every operation can return. */
+/** Codes any endpoint can return. */
 const ALWAYS: ErrorCode[] = ['INTERNAL_ERROR'];
-/** Error codes every operation that accepts a JSON body can return. */
+/** Codes any endpoint with a JSON body can return. */
 const WITH_BODY: ErrorCode[] = ['INVALID_JSON', 'VALIDATION_ERROR'];
-/** Error codes every operation that takes the database write lock can return. */
+/** Codes any endpoint that writes can return. */
 const WRITES: ErrorCode[] = ['SERVICE_BUSY'];
 
-/** A documented success response of an operation. */
+/** A success response for an endpoint. */
 type Success = {
-  /** HTTP status, e.g. 200 or 201. */
+  /** HTTP status. */
   status: number;
-  /** Human description of when this status is returned. */
+  /** When it's returned. */
   description: string;
-  /** Schema of the JSON body. */
+  /** JSON body schema. */
   schema: ZodType;
-  /** Response headers to document, if any. */
+  /** Response headers, if any. */
   headers?: ResponseConfig['headers'];
 };
 
 /**
- * Register one API operation: add it to the OpenAPI registry with its success and error responses,
- * and record its contract in {@link OPERATIONS} for runtime checking.
+ * Register an endpoint in the spec and record its contract for runtime checks.
  *
- * `INTERNAL_ERROR` is added to every operation. Admin operations get the `x-administrative`
- * extension and a note in their description.
- *
- * @param config - The route definition (as for `registry.registerPath`, minus `responses`), plus extra fields.
- * @param config.success - Documented success responses.
- * @param config.errors - Every error code the operation can return (`INTERNAL_ERROR` is implied).
- * @param config.admin - Whether this is an administrative operation.
+ * @param config - Route config (as for `registerPath`, minus `responses`).
+ * @param config.success - Success responses.
+ * @param config.errors - Error codes it can return (INTERNAL_ERROR is added).
+ * @param config.admin - Marks an admin-only endpoint.
  */
 function operation(
   config: Omit<RouteConfig, 'responses'> & { success: Success[]; errors: ErrorCode[]; admin?: boolean },
@@ -233,28 +220,28 @@ function operation(
 }
 
 /**
- * Describe a JSON request body for `registerPath`.
+ * A JSON request body for `registerPath`.
  *
- * @param schema - Body schema (from src/api/requests.ts).
- * @param description - Human description of the body.
- * @param required - Whether the body must be present. Optional bodies may be omitted entirely.
- * @returns The `request.body` fragment of a route config.
+ * @param schema - Body schema.
+ * @param description - What the body is.
+ * @param required - False if the body may be omitted.
+ * @returns The `request.body` part of a route config.
  */
 const jsonBody = (schema: ZodType, description: string, required = true) => ({
   body: { description, required, content: { 'application/json': { schema } } },
 });
 
-/** Reusable `cartId` path parameter (component `CartId`). */
+/** The `cartId` path parameter. */
 const CartIdParam = registry.registerParameter(
   'CartId',
   z.string().openapi({ param: { name: 'cartId', in: 'path', description: 'Cart id (UUID).' }, format: 'uuid', example: '16f82ac1-fa1e-48b4-b560-a6054a11a613' }),
 );
-/** Reusable `productId` path parameter (component `ProductId`). */
+/** The `productId` path parameter. */
 const ProductIdParam = registry.registerParameter(
   'ProductId',
   z.string().openapi({ param: { name: 'productId', in: 'path', description: 'Product id (slug).' }, example: 'classic-tee' }),
 );
-/** Reusable `orderId` path parameter (component `OrderId`). */
+/** The `orderId` path parameter. */
 const OrderIdParam = registry.registerParameter(
   'OrderId',
   z.string().openapi({ param: { name: 'orderId', in: 'path', description: 'Order id (UUID).' }, format: 'uuid', example: 'ff9d6ccc-d173-420c-a0ab-06ee637cfd95' }),
@@ -291,7 +278,7 @@ operation({
 
 // ---- Carts ----------------------------------------------------------------------------------
 
-/** Shared explanation of live pricing, reused in cart operation descriptions. */
+/** Shared note on live cart pricing. */
 const CART_PRICING_NOTE =
   "Prices are live: each line shows the product's current price, which is what checkout will charge. Carts do not reserve stock.";
 
@@ -332,7 +319,7 @@ operation({
 
 // ---- Checkout & orders ----------------------------------------------------------------------
 
-/** The `Idempotent-Replayed` response header on checkout. */
+/** The `Idempotent-Replayed` checkout header. */
 const IDEMPOTENT_REPLAYED = {
   description: '`true` when this response replays an earlier successful checkout of the same cart.',
   schema: { type: 'string' as const, enum: ['true', 'false'] },
@@ -428,10 +415,9 @@ operation({
 // Document
 
 /**
- * Read the service version from package.json, so `info.version` follows releases. The relative
- * path is the same from `src/api` and `dist/api`.
+ * The version from package.json (same relative path from `src/` and `dist/`).
  *
- * @returns The `version` field of package.json.
+ * @returns The version string.
  */
 function packageVersion(): string {
   // Same relative path from src/api and dist/api.
@@ -439,7 +425,7 @@ function packageVersion(): string {
   return pkg.version;
 }
 
-/** Top-level API description: conventions every client should know. */
+/** Conventions every client should know, shown at the top of the docs. */
 const API_DESCRIPTION = `Checkout and rewards service for an ecommerce store. Customers build carts and check out; every *n*th placed order makes an *x*% coupon available, generated on admin request.
 
 **Conventions**
@@ -450,14 +436,13 @@ const API_DESCRIPTION = `Checkout and rewards service for an ecommerce store. Cu
 - **Retries**: checkout is idempotent per cart; \`PATCH\` sets absolute quantities; duplicate adds are rejected. \`503 SERVICE_BUSY\` is always safe to retry.
 - **Administrative operations** are everything under \`/admin\` (tag *Admin*, extension \`x-administrative: true\`). Authentication is out of scope for this exercise.`;
 
-/** The generated document, built once on first use. */
+/** The generated document, built on first use. */
 let cached: ReturnType<OpenApiGeneratorV31['generateDocument']> | undefined;
 
 /**
- * Generate (once, then cache) the complete OpenAPI 3.1 document for the service. It is served at
- * `GET /openapi.json` and `/docs`, and written to `docs/openapi.json` by `npm run openapi`.
+ * The full OpenAPI document (built once, then cached).
  *
- * @returns The OpenAPI document object.
+ * @returns The document.
  */
 export function openApiDocument() {
   cached ??= new OpenApiGeneratorV31(registry.definitions).generateDocument({

@@ -1,18 +1,17 @@
 /**
- * Money is represented as integer minor units (cents) in a single currency. All arithmetic is
- * integer-only, so no floating-point rounding can occur. These helpers check that every input and
- * result is a safe integer, so an overflow fails loudly instead of silently losing precision.
+ * Money helpers. Everything is integer cents, so there's no floating-point rounding, and
+ * overflow fails loudly instead of losing precision.
  */
 
-/** The single currency of every amount in the system (ISO-4217). */
+/** The one currency we deal in. */
 export const CURRENCY = 'USD';
 
 /**
- * Guard a money value: it must be a non-negative safe integer.
+ * Make sure a money value is a non-negative safe integer.
  *
- * @param value - The amount (or quantity) to check.
- * @param label - Name used in the error message.
- * @throws RangeError When `value` is negative, fractional, NaN, or beyond `Number.MAX_SAFE_INTEGER`.
+ * @param value - Amount or quantity.
+ * @param label - Name for the error message.
+ * @throws RangeError If it's negative, fractional or too large.
  */
 function assertCents(value: number, label: string): void {
   if (!Number.isSafeInteger(value) || value < 0) {
@@ -21,15 +20,12 @@ function assertCents(value: number, label: string): void {
 }
 
 /**
- * Total for one line: `unitPriceCents × quantity`, checked for overflow.
+ * Price × quantity, overflow-checked.
  *
- * @example
- * lineTotal(3333, 3) // 9999
- *
- * @param unitPriceCents - Unit price in integer cents.
- * @param quantity - Number of units (non-negative integer).
- * @returns The line total in integer cents.
- * @throws RangeError When an input or the result isn't a non-negative safe integer.
+ * @param unitPriceCents - Unit price in cents.
+ * @param quantity - Units.
+ * @returns Line total in cents.
+ * @throws RangeError On invalid input or overflow.
  */
 export function lineTotal(unitPriceCents: number, quantity: number): number {
   assertCents(unitPriceCents, 'unitPriceCents');
@@ -40,14 +36,11 @@ export function lineTotal(unitPriceCents: number, quantity: number): number {
 }
 
 /**
- * Sum money amounts exactly, checking every addend and the total.
+ * Add up cent amounts exactly.
  *
- * @example
- * sumCents([10, 20]) // 30 (no 0.1 + 0.2 surprises)
- *
- * @param values - Amounts in integer cents.
- * @returns The total in integer cents (0 for an empty list).
- * @throws RangeError When any value or the total isn't a non-negative safe integer.
+ * @param values - Amounts in cents.
+ * @returns The total (0 for an empty list).
+ * @throws RangeError On invalid input or overflow.
  */
 export function sumCents(values: readonly number[]): number {
   let total = 0;
@@ -60,17 +53,13 @@ export function sumCents(values: readonly number[]): number {
 }
 
 /**
- * Discount of `percent`% on `amountCents`, rounded half-up to the nearest cent and capped at the
- * amount, so the discounted total can never be negative.
+ * `percent`% of an amount, rounded half-up to the cent and never more than the amount.
+ * e.g. 10% of 1995 → 200, 10% of 1994 → 199.
  *
- *   percentDiscount(1999, 10) = round(199.9) = 200
- *   percentDiscount(1995, 10) = round(199.5) = 200   (half rounds up)
- *   percentDiscount(1994, 10) = round(199.4) = 199
- *
- * @param amountCents - The amount to discount (an order subtotal), in integer cents.
- * @param percent - Discount percentage, an integer from 0 to 100.
- * @returns The discount in integer cents, between 0 and `amountCents`.
- * @throws RangeError When the amount isn't a non-negative safe integer, or the percent isn't an integer in [0, 100].
+ * @param amountCents - Amount in cents (an order subtotal).
+ * @param percent - Whole percent, 0–100.
+ * @returns The discount in cents.
+ * @throws RangeError On invalid input.
  */
 export function percentDiscount(amountCents: number, percent: number): number {
   assertCents(amountCents, 'amountCents');

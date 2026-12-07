@@ -1,16 +1,15 @@
 /**
- * HTTP routes for the product catalogue, mounted at `/products`.
+ * Routes mounted at `/products`.
  */
 import { Router } from 'express';
 import type { DataStore } from '../db/store.ts';
 import { getProduct, listProducts } from '../services/products.ts';
 
 /**
- * Build the catalogue router. Handlers are thin: call the service and send its result. Errors
- * propagate to the app's error handler.
+ * Build the router.
  *
- * @param store - Data store passed to the product service.
- * @returns An Express router to mount at `/products`.
+ * @param store - Data store.
+ * @returns The router.
  */
 export function productRoutes(store: DataStore): Router {
   const router = Router();

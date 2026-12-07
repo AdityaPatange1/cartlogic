@@ -1,13 +1,8 @@
 /**
- * The API's error model: stable error codes, their HTTP statuses, the AppError type that services
- * throw, and the `invariant` helper for "can't happen" conditions.
+ * The API's error codes and the error type services throw.
  */
 
-/**
- * Every error the API can return, mapped to its HTTP status. Codes are stable identifiers that
- * clients branch on. Each code maps to exactly one HTTP status, so the pair stays consistent
- * everywhere (the OpenAPI document and contract checks are derived from this table).
- */
+/** Every API error code and its HTTP status. Clients branch on the code. */
 export const ERROR_STATUS = {
   // 400: the request itself is malformed
   INVALID_JSON: 400,
@@ -33,33 +28,27 @@ export const ERROR_STATUS = {
   SERVICE_BUSY: 503,
 } as const;
 
-/** Any API error code, e.g. `CART_NOT_FOUND`. */
+/** An API error code, e.g. `CART_NOT_FOUND`. */
 export type ErrorCode = keyof typeof ERROR_STATUS;
 
 /**
- * A client-facing failure. Services throw it, and the HTTP error handler renders it as
- * `{ error: { code, message, details? } }` with the code's status. Throwing it inside a unit of work
- * also rolls that work back.
- *
- * @example
- * throw new AppError('INSUFFICIENT_INVENTORY', 'Not enough inventory to fulfil the cart', {
- *   items: [{ productId: 'limited-edition-print', requested: 3, available: 1 }],
- * });
+ * An error the client should see. Rendered as `{ error: { code, message, details? } }`
+ * with the code's status. Throwing it inside `store.write` also rolls the work back.
  */
 export class AppError extends Error {
-  /** Stable, machine-readable code that clients branch on. */
+  /** What went wrong, as a stable code. */
   readonly code: ErrorCode;
-  /** HTTP status, always `ERROR_STATUS[code]`. */
+  /** HTTP status for the code. */
   readonly status: number;
-  /** Optional machine-readable context, e.g. the shortfall per product. */
+  /** Extra machine-readable context, e.g. which items are short. */
   readonly details: Record<string, unknown> | undefined;
 
   /**
-   * Create a client-facing error.
+   * Create the error.
    *
-   * @param code - The error code. Its HTTP status is derived from it.
-   * @param message - Human-readable explanation (clients must not parse it).
-   * @param details - Optional machine-readable context for the client.
+   * @param code - Error code; sets the status.
+   * @param message - Human-readable message.
+   * @param details - Optional extra context.
    */
   constructor(code: ErrorCode, message: string, details?: Record<string, unknown>) {
     super(message);
@@ -71,13 +60,12 @@ export class AppError extends Error {
 }
 
 /**
- * Assert an internal invariant: a condition that correct code guarantees. A failure is a bug, never
- * a client error. It throws a plain Error, which rolls back any surrounding unit of work and
- * surfaces as a 500, rather than letting corrupt state be committed.
+ * Assert something correct code guarantees. Failing means a bug: it throws, rolls back any
+ * transaction, and the client gets a 500.
  *
- * @param condition - Must be truthy. TypeScript narrows it afterwards.
- * @param message - What was expected, for logs.
- * @throws Error `Invariant violated: …` when `condition` is falsy.
+ * @param condition - Must be truthy.
+ * @param message - What was expected.
+ * @throws Error If the condition is falsy.
  */
 export function invariant(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Invariant violated: ${message}`);

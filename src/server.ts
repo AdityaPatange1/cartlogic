@@ -1,6 +1,5 @@
 /**
- * Process entrypoint: load the configuration, open and migrate the database, start the HTTP server,
- * and shut down gracefully on SIGINT/SIGTERM. Run with `npm run dev` (hot reload) or `npm start`.
+ * Entrypoint: load config, open the database, start listening, shut down cleanly.
  */
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
@@ -15,10 +14,9 @@ const server = app.listen(config.port, () => {
 });
 
 /**
- * Stop accepting connections, let in-flight requests finish, then close the database and exit.
- * Closing the database cleanly checkpoints the WAL.
+ * Stop taking requests, finish in-flight ones, close the database, exit.
  *
- * @param signal - The signal that triggered the shutdown (logged).
+ * @param signal - The signal received.
  */
 function shutdown(signal: NodeJS.Signals): void {
   console.log(`${signal} received, shutting down`);
