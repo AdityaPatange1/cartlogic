@@ -1,14 +1,14 @@
 /** Vitest: tests in `test/`, coverage of `src/`. */
-import { defineConfig } from 'vitest/config';
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    environment: 'node',
-    include: ['test/**/*.test.ts'],
+    environment: "node",
+    include: ["test/**/*.test.ts"],
     coverage: {
-      provider: 'v8',
-      include: ['src/**/*.ts'],
-      exclude: ['src/server.ts'],
+      provider: "v8",
+      include: ["src/**/*.ts"],
+      exclude: ["src/server.ts"],
     },
   },
 });

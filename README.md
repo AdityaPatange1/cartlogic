@@ -4,16 +4,16 @@ A reliable checkout and rewards service for an ecommerce store, built with **Typ
 **Node.js 26 LTS**, **Express 5** and **SQLite**.
 
 Customers create carts, add products and check out. After every *n*th successfully placed order, a
-discount coupon worth *x*% off becomes available. The service is built to stay correct when
+discount coupon worth _x_% off becomes available. The service is built to stay correct when
 requests are **retried**, run **concurrently**, or **compete** for the same inventory or coupon.
 
-| Document | What it covers |
-| -------- | -------------- |
-| [`DECISIONS.md`](./DECISIONS.md) | Invariants, chosen semantics, design decisions, concurrency/idempotency strategy, money rules, deferrals, scaling, AI usage |
-| [`docs/openapi.json`](./docs/openapi.json) | **OpenAPI 3.1 specification**, generated from the code's schemas. Live at `/openapi.json`, interactive at `/docs` |
-| [`docs/API.md`](./docs/API.md) | Narrative API guide: semantics, retries, reconciliation, examples |
-| [`scripts/demo.sh`](./scripts/demo.sh) | Executable walkthrough of the whole API against a running server |
-| [`PROBLEM_STATEMENT.md`](./PROBLEM_STATEMENT.md) | The original brief |
+| Document                                         | What it covers                                                                                                              |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| [`DECISIONS.md`](./DECISIONS.md)                 | Invariants, chosen semantics, design decisions, concurrency/idempotency strategy, money rules, deferrals, scaling, AI usage |
+| [`docs/openapi.json`](./docs/openapi.json)       | **OpenAPI 3.1 specification**, generated from the code's schemas. Live at `/openapi.json`, interactive at `/docs`           |
+| [`docs/API.md`](./docs/API.md)                   | Narrative API guide: semantics, retries, reconciliation, examples                                                           |
+| [`scripts/demo.sh`](./scripts/demo.sh)           | Executable walkthrough of the whole API against a running server                                                            |
+| [`PROBLEM_STATEMENT.md`](./PROBLEM_STATEMENT.md) | The original brief                                                                                                          |
 
 ### Guarantees at a glance
 
@@ -53,18 +53,18 @@ drives competing checkouts from worker threads, each with its own connection.
 
 ## Tech stack
 
-| Concern         | Choice                                   | Why |
-| --------------- | ---------------------------------------- | --- |
-| Language        | TypeScript 7 (strict, ES modules)        | Type safety for domain logic. `erasableSyntaxOnly` keeps sources runnable by Node directly |
-| Runtime         | Node.js 26 LTS ("Lithium")              | Active LTS. Built-in type stripping, `--watch` and `--env-file` remove the need for ts-node/tsx/nodemon/dotenv |
-| HTTP framework  | Express 5                                | Small and well known, with native async error handling |
-| Database        | SQLite via `better-sqlite3`              | Embedded with no external service. Real ACID transactions and constraints. The synchronous API keeps transaction boundaries explicit |
-| Hot reload      | `node --watch src/server.ts`             | Runs the `.ts` sources directly and restarts on changes to any imported module |
-| Build           | `tsc` → `dist/`                          | Production runs plain compiled JavaScript. Relative `.ts` imports are rewritten to `.js` |
-| API contract    | Zod 4 + `@asteasolutions/zod-to-openapi` | One schema per body validates requests, types responses and generates the OpenAPI 3.1 spec |
-| API docs UI     | `swagger-ui-express`                     | Interactive documentation at `/docs` |
-| Code docs lint  | `oxlint` + `eslint-plugin-jsdoc`         | Every function, method, interface, member and exported constant needs JSDoc with matching `@param`/`@returns` |
-| Tests           | Vitest + Supertest                       | Fast ESM-native runner. HTTP-level assertions without opening a port |
+| Concern        | Choice                                   | Why                                                                                                                                  |
+| -------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Language       | TypeScript 7 (strict, ES modules)        | Type safety for domain logic. `erasableSyntaxOnly` keeps sources runnable by Node directly                                           |
+| Runtime        | Node.js 26 LTS ("Lithium")               | Active LTS. Built-in type stripping, `--watch` and `--env-file` remove the need for ts-node/tsx/nodemon/dotenv                       |
+| HTTP framework | Express 5                                | Small and well known, with native async error handling                                                                               |
+| Database       | SQLite via `better-sqlite3`              | Embedded with no external service. Real ACID transactions and constraints. The synchronous API keeps transaction boundaries explicit |
+| Hot reload     | `node --watch src/server.ts`             | Runs the `.ts` sources directly and restarts on changes to any imported module                                                       |
+| Build          | `tsc` → `dist/`                          | Production runs plain compiled JavaScript. Relative `.ts` imports are rewritten to `.js`                                             |
+| API contract   | Zod 4 + `@asteasolutions/zod-to-openapi` | One schema per body validates requests, types responses and generates the OpenAPI 3.1 spec                                           |
+| API docs UI    | `swagger-ui-express`                     | Interactive documentation at `/docs`                                                                                                 |
+| Code docs lint | `oxlint` + `eslint-plugin-jsdoc`         | Every function, method, interface, member and exported constant needs JSDoc with matching `@param`/`@returns`                        |
+| Tests          | Vitest + Supertest                       | Fast ESM-native runner. HTTP-level assertions without opening a port                                                                 |
 
 ## Prerequisites
 
@@ -112,29 +112,29 @@ are applied automatically. To reset all state, stop the server and delete the `d
 All configuration comes from environment variables. If a `.env` file exists in the project root,
 Node loads it automatically (`--env-file-if-exists`).
 
-| Variable                  | Default               | Description |
-| ------------------------- | --------------------- | ----------- |
-| `PORT`                    | `3000`                | HTTP port to listen on |
+| Variable                  | Default               | Description                                                               |
+| ------------------------- | --------------------- | ------------------------------------------------------------------------- |
+| `PORT`                    | `3000`                | HTTP port to listen on                                                    |
 | `DATABASE_PATH`           | `./data/cartlogic.db` | Path to the SQLite database file. Use `:memory:` for a throwaway database |
-| `COUPON_NTH_ORDER`        | `5`                   | **n**: every nth successfully placed order unlocks one coupon |
-| `COUPON_DISCOUNT_PERCENT` | `10`                  | **x**: percentage discount granted by each coupon |
+| `COUPON_NTH_ORDER`        | `5`                   | **n**: every nth successfully placed order unlocks one coupon             |
+| `COUPON_DISCOUNT_PERCENT` | `10`                  | **x**: percentage discount granted by each coupon                         |
 
 Numeric values must be positive integers. The process refuses to start if they are not.
 
 ## Scripts
 
-| Command                 | Description |
-| ----------------------- | ----------- |
-| `npm run dev`           | Start the server from `src/*.ts` with hot reload (`node --watch`) |
-| `npm run build`         | Type-check and compile `src/` to `dist/` (cleans `dist/` first) |
-| `npm start`             | Start the compiled server (`dist/server.js`). Run `npm run build` first |
-| `npm run typecheck`     | Type-check sources and tests without emitting |
+| Command                 | Description                                                                      |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `npm run dev`           | Start the server from `src/*.ts` with hot reload (`node --watch`)                |
+| `npm run build`         | Type-check and compile `src/` to `dist/` (cleans `dist/` first)                  |
+| `npm start`             | Start the compiled server (`dist/server.js`). Run `npm run build` first          |
+| `npm run typecheck`     | Type-check sources and tests without emitting                                    |
 | `npm run lint`          | JSDoc lint (oxlint + eslint-plugin-jsdoc) over `src`, `scripts` and test helpers |
-| `npm run openapi`       | Regenerate `docs/openapi.json` from the schemas. Tests fail if it is stale |
-| `npm test`              | Run the full test suite once |
-| `npm run test:watch`    | Run Vitest in watch mode |
-| `npm run test:coverage` | Run tests with a V8 coverage report (`coverage/`) |
-| `npm run check`         | Typecheck, lint, build and test, the full pre-push gate |
+| `npm run openapi`       | Regenerate `docs/openapi.json` from the schemas. Tests fail if it is stale       |
+| `npm test`              | Run the full test suite once                                                     |
+| `npm run test:watch`    | Run Vitest in watch mode                                                         |
+| `npm run test:coverage` | Run tests with a V8 coverage report (`coverage/`)                                |
+| `npm run check`         | Typecheck, lint, build and test, the full pre-push gate                          |
 
 ## Project structure
 
@@ -279,12 +279,12 @@ npm test
 - The suite targets business rules and failure modes, not raw coverage. Every test asserts
   invariants (remaining stock, order count, coupon redemptions, cart state), not only status codes.
 - **`test/concurrency.test.ts`** covers competing and repeated operations at two levels:
-  - *Overlapping HTTP requests:* 10 simultaneous checkouts for the last 3 units, the same checkout
+  - _Overlapping HTTP requests:_ 10 simultaneous checkouts for the last 3 units, the same checkout
     fired 8×, 6 carts racing for one coupon, and concurrent coupon generation.
-  - *Separate connections:* worker threads, each with its own SQLite connection to a shared
+  - _Separate connections:_ worker threads, each with its own SQLite connection to a shared
     database file, released together from a barrier. They behave like separate app instances.
     These tests found and now guard against two startup races (see `DECISIONS.md` §4).
-  - *Lock timeout:* a held write lock produces a retryable `503 SERVICE_BUSY`.
+  - _Lock timeout:_ a held write lock produces a retryable `503 SERVICE_BUSY`.
 - `test/schema.test.ts` proves the database itself rejects invariant-violating writes, and
   `test/report.test.ts` reconciles the report against the order and coupon listings.
 - **Every HTTP response in the suite is contract-checked.** `buildTestApp()` enables a middleware
@@ -307,26 +307,26 @@ The spec is generated from the same Zod schemas that validate requests and type 
 test suite checks every response against it, so it cannot silently drift from the code. After
 changing an endpoint, run `npm run openapi` and commit `docs/openapi.json`.
 
-| Method | Path | Description | Success |
-| ------ | ---- | ----------- | ------- |
-| GET    | `/products` | List the catalogue | 200 |
-| GET    | `/products/:productId` | One product | 200 |
-| POST   | `/carts` | Create an empty cart | 201 |
-| GET    | `/carts/:cartId` | View a cart with live prices, line totals, subtotal and stock flags | 200 |
-| POST   | `/carts/:cartId/items` | Add a product `{ productId, quantity }` | 201 |
-| PATCH  | `/carts/:cartId/items/:productId` | Set a line's quantity `{ quantity }` | 200 |
-| DELETE | `/carts/:cartId/items/:productId` | Remove a line | 200 |
-| POST   | `/carts/:cartId/checkout` | Place the order, optional `{ couponCode }`. Retry-safe | 201 (200 on replay) |
-| GET    | `/orders/:orderId` | Order snapshot | 200 |
-| POST   | `/admin/coupons` | **Admin:** generate the coupon for the latest unrewarded milestone | 201 |
-| POST   | `/admin/coupons/manual` | **Admin:** issue a coupon anytime, with a chosen percent and optional custom code | 201 |
-| GET    | `/admin/coupons` | **Admin:** list coupons and their status | 200 |
-| GET    | `/admin/orders` | **Admin:** list orders | 200 |
-| PATCH  | `/admin/products/:productId` | **Admin:** change price and/or inventory | 200 |
-| GET    | `/admin/report` | **Admin:** read-only sales, discount and coupon summary | 200 |
-| GET    | `/health` | Liveness + database connectivity | 200 |
-| GET    | `/openapi.json` | The OpenAPI 3.1 document | 200 |
-| GET    | `/docs` | Swagger UI (HTML) | 200 |
+| Method | Path                              | Description                                                                       | Success             |
+| ------ | --------------------------------- | --------------------------------------------------------------------------------- | ------------------- |
+| GET    | `/products`                       | List the catalogue                                                                | 200                 |
+| GET    | `/products/:productId`            | One product                                                                       | 200                 |
+| POST   | `/carts`                          | Create an empty cart                                                              | 201                 |
+| GET    | `/carts/:cartId`                  | View a cart with live prices, line totals, subtotal and stock flags               | 200                 |
+| POST   | `/carts/:cartId/items`            | Add a product `{ productId, quantity }`                                           | 201                 |
+| PATCH  | `/carts/:cartId/items/:productId` | Set a line's quantity `{ quantity }`                                              | 200                 |
+| DELETE | `/carts/:cartId/items/:productId` | Remove a line                                                                     | 200                 |
+| POST   | `/carts/:cartId/checkout`         | Place the order, optional `{ couponCode }`. Retry-safe                            | 201 (200 on replay) |
+| GET    | `/orders/:orderId`                | Order snapshot                                                                    | 200                 |
+| POST   | `/admin/coupons`                  | **Admin:** generate the coupon for the latest unrewarded milestone                | 201                 |
+| POST   | `/admin/coupons/manual`           | **Admin:** issue a coupon anytime, with a chosen percent and optional custom code | 201                 |
+| GET    | `/admin/coupons`                  | **Admin:** list coupons and their status                                          | 200                 |
+| GET    | `/admin/orders`                   | **Admin:** list orders                                                            | 200                 |
+| PATCH  | `/admin/products/:productId`      | **Admin:** change price and/or inventory                                          | 200                 |
+| GET    | `/admin/report`                   | **Admin:** read-only sales, discount and coupon summary                           | 200                 |
+| GET    | `/health`                         | Liveness + database connectivity                                                  | 200                 |
+| GET    | `/openapi.json`                   | The OpenAPI 3.1 document                                                          | 200                 |
+| GET    | `/docs`                           | Swagger UI (HTML)                                                                 | 200                 |
 
 All `/admin/*` routes are administrative. Authentication is out of scope for this exercise.
 
@@ -346,7 +346,11 @@ Every error response has the same shape:
   "error": {
     "code": "INSUFFICIENT_INVENTORY",
     "message": "Not enough inventory to fulfil the cart",
-    "details": { "items": [{ "productId": "limited-edition-print", "requested": 3, "available": 1 }] }
+    "details": {
+      "items": [
+        { "productId": "limited-edition-print", "requested": 3, "available": 1 }
+      ]
+    }
   }
 }
 ```

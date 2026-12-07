@@ -7,7 +7,7 @@ Guidance for Claude Code when working in this repository. The full brief is in
 
 **cartlogic** is the backend for an ecommerce store's checkout and rewards service. Customers
 create carts, add products and check out. After every *n*th successfully placed order, a coupon
-worth *x*% off becomes available.
+worth _x_% off becomes available.
 
 The CRUD part is easy. What gets evaluated is **correctness under retries, concurrency and
 contention**: no overselling, no duplicate orders, no double-redeemed or lost coupons, and reports
@@ -37,12 +37,12 @@ npm run check          # typecheck + lint + build + test (run before committing 
 Configuration comes from environment variables. See `.env.example`. A local `.env` is loaded
 automatically if present.
 
-| Variable                  | Default               | Meaning                                  |
-| ------------------------- | --------------------- | ---------------------------------------- |
-| `PORT`                    | `3000`                | HTTP port                                |
-| `DATABASE_PATH`           | `./data/cartlogic.db` | SQLite file (`:memory:` for ephemeral)   |
+| Variable                  | Default               | Meaning                                        |
+| ------------------------- | --------------------- | ---------------------------------------------- |
+| `PORT`                    | `3000`                | HTTP port                                      |
+| `DATABASE_PATH`           | `./data/cartlogic.db` | SQLite file (`:memory:` for ephemeral)         |
 | `COUPON_NTH_ORDER`        | `5`                   | `n`: every nth successful order earns a coupon |
-| `COUPON_DISCOUNT_PERCENT` | `10`                  | `x`: coupon discount percentage          |
+| `COUPON_DISCOUNT_PERCENT` | `10`                  | `x`: coupon discount percentage                |
 
 ## Layout
 
@@ -87,6 +87,7 @@ unit of work in `store.write(() => …)` (or `store.read` for consistent multi-q
 handlers stay thin: parse and validate, call the service, respond.
 
 **Layering rules (enforced by `test/architecture.test.ts`):**
+
 - SQL, `prepare`/`exec`/`pragma` and `better-sqlite3` appear only under `src/db/`. A new query
   means a new repository method returning a record type, never SQL in a service.
 - Services import from `src/db/` only `import type { DataStore }`.
@@ -99,12 +100,12 @@ handlers stay thin: parse and validate, call the service, respond.
   views (`src/api/responses.ts`, mapped by services). Don't return a model directly as a response.
 - Routes import from `src/db/` only the `DataStore` type.
 - `src/db/` never imports services, routes, `src/api`, `src/errors.ts` or the app. Repositories
-  return `undefined` or `false` for "not found" or "didn't apply". The *service* turns that into an
+  return `undefined` or `false` for "not found" or "didn't apply". The _service_ turns that into an
   `AppError`.
 - Race-critical writes are conditional repository operations that report whether they applied
   (`decrementInventory`, `claim`, `markCheckedOut`). Keep check-and-write in a single statement.
-Throw `AppError` for client-facing failures. New codes go in `ERROR_STATUS`, in `ERROR_DOCS`
-(`src/api/openapi.ts`, which the compiler enforces), and in `docs/API.md`.
+  Throw `AppError` for client-facing failures. New codes go in `ERROR_STATUS`, in `ERROR_DOCS`
+  (`src/api/openapi.ts`, which the compiler enforces), and in `docs/API.md`.
 
 ## Code documentation (JSDoc)
 
@@ -114,7 +115,7 @@ classes, methods, class properties, interfaces and their members, type aliases, 
 constants, and function-valued properties of returned objects (repository methods, DataStore).
 Style:
 
-- Start with a one-sentence summary. Then, for anything non-obvious, a paragraph on *why* and on
+- Start with a one-sentence summary. Then, for anything non-obvious, a paragraph on _why_ and on
   the invariants involved (see `src/services/checkout.ts` for the reference level of detail).
 - `@param name - description` for every parameter, including destructured option fields
   (`@param options.optional - …`). Use `@returns` for every non-void return.
@@ -122,7 +123,7 @@ Style:
   its HTTP status, plus `DatabaseBusyError` for write units of work.
 - Add `@example` for helpers whose behaviour is easiest to show (money, normalisation, replays).
 - No `{types}` in JSDoc (TypeScript has them) and no `@module` (use a plain file-overview comment).
-- Service functions name the endpoint they serve, e.g. `` (`POST /carts/:cartId/checkout`) ``.
+- Service functions name the endpoint they serve, e.g. ``(`POST /carts/:cartId/checkout`)``.
 - Keep comments true. When behaviour changes, update the JSDoc in the same commit.
 
 ## API contract (OpenAPI)
@@ -235,7 +236,7 @@ Every change should keep these true. Tests should try to break them.
 - Every test uses `buildTestApp()` (a fresh `:memory:` database) for isolation.
 - Fewer, meaningful tests beat broad shallow coverage. Each important business rule and failure
   mode should have a test.
-- **Required**: at least one test that runs *competing or repeated* operations. Examples: fire N
+- **Required**: at least one test that runs _competing or repeated_ operations. Examples: fire N
   checkouts concurrently with `Promise.all` for a product with limited stock, retry a checkout with
   the same cart, or race two checkouts that use the same coupon. Then assert the
   invariants (stock, order count, coupon redemptions), not only status codes.
@@ -247,7 +248,7 @@ Every change should keep these true. Tests should try to break them.
 - [x] API documentation for every endpoint: request, response, status codes, error cases (`README.md` or OpenAPI)
 - [x] Automated tests, including concurrency and retry scenarios
 - [x] `DECISIONS.md`: invariants, ambiguities and chosen semantics, ≥ 5 decisions in the
-      *Context / Options / Choice / Why / Consequences* format, the transaction/concurrency/idempotency
+      _Context / Options / Choice / Why / Consequences_ format, the transaction/concurrency/idempotency
       strategy, money and rounding rules, the error model, what was implemented vs deferred,
       multi-instance evolution, AI usage with a concrete correction example, and next two hours
 - [ ] Approximate time spent stated in the submission (placeholder at the top of `DECISIONS.md`)

@@ -1,11 +1,11 @@
 /**
  * SQL for `carts` and `cart_items`.
  */
-import type { DB } from '../index.ts';
-import type { CartLine, Cart } from '../../models/index.ts';
+import type { DB } from "../index.ts";
+import type { CartLine, Cart } from "../../models/index.ts";
 
 /** Columns mapped onto the Cart model. */
-const COLUMNS = 'id, status, created_at AS createdAt, updated_at AS updatedAt';
+const COLUMNS = "id, status, created_at AS createdAt, updated_at AS updatedAt";
 
 /**
  * Create the cart repository.
@@ -14,7 +14,9 @@ const COLUMNS = 'id, status, created_at AS createdAt, updated_at AS updatedAt';
  * @returns Cart queries.
  */
 export function cartRepository(db: DB) {
-  const insert = db.prepare('INSERT INTO carts (id, status, created_at, updated_at) VALUES (@id, @status, @createdAt, @updatedAt)');
+  const insert = db.prepare(
+    "INSERT INTO carts (id, status, created_at, updated_at) VALUES (@id, @status, @createdAt, @updatedAt)",
+  );
   const findById = db.prepare(`SELECT ${COLUMNS} FROM carts WHERE id = ?`);
   const lines = db.prepare(
     `SELECT ci.product_id AS productId, p.name, p.price_cents AS priceCents, p.inventory, ci.quantity
@@ -23,16 +25,24 @@ export function cartRepository(db: DB) {
       WHERE ci.cart_id = ?
       ORDER BY ci.added_at, ci.product_id`,
   );
-  const itemQuantity = db.prepare('SELECT quantity FROM cart_items WHERE cart_id = ? AND product_id = ?').pluck();
+  const itemQuantity = db
+    .prepare(
+      "SELECT quantity FROM cart_items WHERE cart_id = ? AND product_id = ?",
+    )
+    .pluck();
   const insertItem = db.prepare(
-    'INSERT INTO cart_items (cart_id, product_id, quantity, added_at) VALUES (@cartId, @productId, @quantity, @now)',
+    "INSERT INTO cart_items (cart_id, product_id, quantity, added_at) VALUES (@cartId, @productId, @quantity, @now)",
   );
   const setItemQuantity = db.prepare(
-    'UPDATE cart_items SET quantity = @quantity WHERE cart_id = @cartId AND product_id = @productId',
+    "UPDATE cart_items SET quantity = @quantity WHERE cart_id = @cartId AND product_id = @productId",
   );
-  const deleteItem = db.prepare('DELETE FROM cart_items WHERE cart_id = ? AND product_id = ?');
-  const touch = db.prepare('UPDATE carts SET updated_at = ? WHERE id = ?');
-  const markCheckedOut = db.prepare(`UPDATE carts SET status = 'checked_out', updated_at = ? WHERE id = ? AND status = 'open'`);
+  const deleteItem = db.prepare(
+    "DELETE FROM cart_items WHERE cart_id = ? AND product_id = ?",
+  );
+  const touch = db.prepare("UPDATE carts SET updated_at = ? WHERE id = ?");
+  const markCheckedOut = db.prepare(
+    `UPDATE carts SET status = 'checked_out', updated_at = ? WHERE id = ? AND status = 'open'`,
+  );
 
   return {
     /**
@@ -50,7 +60,8 @@ export function cartRepository(db: DB) {
      * @param id - Cart UUID.
      * @returns The cart, or undefined.
      */
-    findById: (id: string): Cart | undefined => findById.get(id) as Cart | undefined,
+    findById: (id: string): Cart | undefined =>
+      findById.get(id) as Cart | undefined,
 
     /**
      * A cart's lines with live product name, price and stock, in the order added.
@@ -78,7 +89,12 @@ export function cartRepository(db: DB) {
      * @param quantity - Units.
      * @param now - Timestamp; also orders the lines.
      */
-    insertItem(cartId: string, productId: string, quantity: number, now: string): void {
+    insertItem(
+      cartId: string,
+      productId: string,
+      quantity: number,
+      now: string,
+    ): void {
       insertItem.run({ cartId, productId, quantity, now });
     },
 
@@ -90,7 +106,11 @@ export function cartRepository(db: DB) {
      * @param quantity - New quantity.
      * @returns False if the product isn't in the cart.
      */
-    setItemQuantity: (cartId: string, productId: string, quantity: number): boolean =>
+    setItemQuantity: (
+      cartId: string,
+      productId: string,
+      quantity: number,
+    ): boolean =>
       setItemQuantity.run({ cartId, productId, quantity }).changes === 1,
 
     /**
@@ -100,7 +120,8 @@ export function cartRepository(db: DB) {
      * @param productId - Product slug.
      * @returns False if the product wasn't in the cart.
      */
-    deleteItem: (cartId: string, productId: string): boolean => deleteItem.run(cartId, productId).changes === 1,
+    deleteItem: (cartId: string, productId: string): boolean =>
+      deleteItem.run(cartId, productId).changes === 1,
 
     /**
      * Bump `updated_at`.
@@ -119,7 +140,8 @@ export function cartRepository(db: DB) {
      * @param now - Timestamp.
      * @returns False if it wasn't open.
      */
-    markCheckedOut: (cartId: string, now: string): boolean => markCheckedOut.run(now, cartId).changes === 1,
+    markCheckedOut: (cartId: string, now: string): boolean =>
+      markCheckedOut.run(now, cartId).changes === 1,
   };
 }
 

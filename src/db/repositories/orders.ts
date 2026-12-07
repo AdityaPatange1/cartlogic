@@ -1,8 +1,8 @@
 /**
  * SQL for `orders` and `order_items`.
  */
-import type { DB } from '../index.ts';
-import type { OrderItem, Order } from '../../models/index.ts';
+import type { DB } from "../index.ts";
+import type { OrderItem, Order } from "../../models/index.ts";
 
 /** Columns mapped onto the Order model (minus items). */
 const COLUMNS = `id, order_number AS orderNumber, cart_id AS cartId, subtotal_cents AS subtotalCents,
@@ -10,7 +10,7 @@ const COLUMNS = `id, order_number AS orderNumber, cart_id AS cartId, subtotal_ce
   discount_percent AS discountPercent, created_at AS createdAt`;
 
 /** An order row before its items are attached. */
-type OrderHeader = Omit<Order, 'items'>;
+type OrderHeader = Omit<Order, "items">;
 
 /**
  * Create the order repository.
@@ -20,15 +20,21 @@ type OrderHeader = Omit<Order, 'items'>;
  */
 export function orderRepository(db: DB) {
   const findById = db.prepare(`SELECT ${COLUMNS} FROM orders WHERE id = ?`);
-  const findByCartId = db.prepare(`SELECT ${COLUMNS} FROM orders WHERE cart_id = ?`);
-  const list = db.prepare(`SELECT ${COLUMNS} FROM orders ORDER BY order_number`);
+  const findByCartId = db.prepare(
+    `SELECT ${COLUMNS} FROM orders WHERE cart_id = ?`,
+  );
+  const list = db.prepare(
+    `SELECT ${COLUMNS} FROM orders ORDER BY order_number`,
+  );
   const items = db.prepare(
     `SELECT product_id AS productId, product_name AS productName, unit_price_cents AS unitPriceCents,
             quantity, line_total_cents AS lineTotalCents
        FROM order_items WHERE order_id = ? ORDER BY product_id`,
   );
-  const count = db.prepare('SELECT COUNT(*) FROM orders').pluck();
-  const nextOrderNumber = db.prepare('SELECT COALESCE(MAX(order_number), 0) + 1 FROM orders').pluck();
+  const count = db.prepare("SELECT COUNT(*) FROM orders").pluck();
+  const nextOrderNumber = db
+    .prepare("SELECT COALESCE(MAX(order_number), 0) + 1 FROM orders")
+    .pluck();
   const insertOrder = db.prepare(
     `INSERT INTO orders (id, order_number, cart_id, subtotal_cents, discount_cents, total_cents, coupon_code, discount_percent, created_at)
      VALUES (@id, @orderNumber, @cartId, @subtotalCents, @discountCents, @totalCents, @couponCode, @discountPercent, @createdAt)`,
@@ -54,7 +60,8 @@ export function orderRepository(db: DB) {
      * @param id - Order UUID.
      * @returns The order, or undefined.
      */
-    findById: (id: string): Order | undefined => withItems(findById.get(id) as OrderHeader | undefined),
+    findById: (id: string): Order | undefined =>
+      withItems(findById.get(id) as OrderHeader | undefined),
 
     /**
      * The order a cart produced.
@@ -70,7 +77,11 @@ export function orderRepository(db: DB) {
      *
      * @returns Every order.
      */
-    list: (): Order[] => (list.all() as OrderHeader[]).map((h) => ({ ...h, items: items.all(h.id) as OrderItem[] })),
+    list: (): Order[] =>
+      (list.all() as OrderHeader[]).map((h) => ({
+        ...h,
+        items: items.all(h.id) as OrderItem[],
+      })),
 
     /**
      * How many orders exist. Coupon milestones are based on this.

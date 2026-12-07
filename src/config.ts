@@ -26,7 +26,7 @@ export interface Config {
  */
 function intFromEnv(name: string, fallback: number): number {
   const raw = process.env[name];
-  if (raw === undefined || raw === '') return fallback;
+  if (raw === undefined || raw === "") return fallback;
   const value = Number(raw);
   if (!Number.isInteger(value) || value <= 0) {
     throw new Error(`${name} must be a positive integer, got "${raw}"`);
@@ -41,15 +41,17 @@ function intFromEnv(name: string, fallback: number): number {
  * @throws Error On invalid values, so we never start with a surprising setup.
  */
 export function loadConfig(): Config {
-  const discountPercent = intFromEnv('COUPON_DISCOUNT_PERCENT', 10);
+  const discountPercent = intFromEnv("COUPON_DISCOUNT_PERCENT", 10);
   if (discountPercent > 100) {
-    throw new Error(`COUPON_DISCOUNT_PERCENT must be between 1 and 100, got ${discountPercent}`);
+    throw new Error(
+      `COUPON_DISCOUNT_PERCENT must be between 1 and 100, got ${discountPercent}`,
+    );
   }
   return {
-    port: intFromEnv('PORT', 3000),
-    databasePath: process.env['DATABASE_PATH'] || './data/cartlogic.db',
+    port: intFromEnv("PORT", 3000),
+    databasePath: process.env["DATABASE_PATH"] || "./data/cartlogic.db",
     coupon: {
-      nthOrder: intFromEnv('COUPON_NTH_ORDER', 5),
+      nthOrder: intFromEnv("COUPON_NTH_ORDER", 5),
       discountPercent,
     },
   };

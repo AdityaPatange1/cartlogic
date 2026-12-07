@@ -1,8 +1,8 @@
 /**
  * Transaction helpers behind `store.write` and `store.read`.
  */
-import { DatabaseBusyError } from './errors.ts';
-import type { DB } from './index.ts';
+import { DatabaseBusyError } from "./errors.ts";
+import type { DB } from "./index.ts";
 
 /**
  * Is this SQLite's "couldn't get the lock in time" error?
@@ -12,7 +12,7 @@ import type { DB } from './index.ts';
  */
 function isBusy(err: unknown): boolean {
   const code = (err as { code?: unknown } | null)?.code;
-  return code === 'SQLITE_BUSY' || code === 'SQLITE_LOCKED';
+  return code === "SQLITE_BUSY" || code === "SQLITE_LOCKED";
 }
 
 /**

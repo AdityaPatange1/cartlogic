@@ -3,7 +3,12 @@
   "categories": { "correctness": "off" },
   "plugins": ["jsdoc"],
   "jsPlugins": [{ "name": "jsdoc-js", "specifier": "eslint-plugin-jsdoc" }],
-  "ignorePatterns": ["dist/**", "coverage/**", "node_modules/**", "test/*.test.ts"],
+  "ignorePatterns": [
+    "dist/**",
+    "coverage/**",
+    "node_modules/**",
+    "test/*.test.ts"
+  ],
   "rules": {
     "jsdoc-js/require-jsdoc": [
       "error",

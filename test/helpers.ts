@@ -1,10 +1,10 @@
 /**
  * Shared test setup.
  */
-import type { Express } from 'express';
-import { createApp } from '../src/app.ts';
-import type { Config, CouponConfig } from '../src/config.ts';
-import { openDatabase, type DB } from '../src/db/index.ts';
+import type { Express } from "express";
+import { createApp } from "../src/app.ts";
+import type { Config, CouponConfig } from "../src/config.ts";
+import { openDatabase, type DB } from "../src/db/index.ts";
 
 /** An isolated app under test. */
 export interface TestContext {
@@ -25,7 +25,7 @@ export interface TestContext {
 export function buildTestApp(coupon: Partial<CouponConfig> = {}): TestContext {
   const config: Config = {
     port: 0,
-    databasePath: ':memory:',
+    databasePath: ":memory:",
     coupon: { nthOrder: 5, discountPercent: 10, ...coupon },
   };
   const db = openDatabase(config.databasePath);

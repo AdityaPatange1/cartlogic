@@ -1,11 +1,11 @@
 /**
  * SQL for `products`.
  */
-import type { DB } from '../index.ts';
-import type { Product } from '../../models/index.ts';
+import type { DB } from "../index.ts";
+import type { Product } from "../../models/index.ts";
 
 /** Columns mapped onto the Product model. */
-const COLUMNS = 'id, name, price_cents AS priceCents, inventory';
+const COLUMNS = "id, name, price_cents AS priceCents, inventory";
 
 /**
  * Create the product repository.
@@ -24,7 +24,7 @@ export function productRepository(db: DB) {
       WHERE id = @id`,
   );
   const decrement = db.prepare(
-    'UPDATE products SET inventory = inventory - @quantity, updated_at = @now WHERE id = @id AND inventory >= @quantity',
+    "UPDATE products SET inventory = inventory - @quantity, updated_at = @now WHERE id = @id AND inventory >= @quantity",
   );
 
   return {
@@ -41,7 +41,8 @@ export function productRepository(db: DB) {
      * @param id - Product slug.
      * @returns The product, or undefined.
      */
-    findById: (id: string): Product | undefined => findById.get(id) as Product | undefined,
+    findById: (id: string): Product | undefined =>
+      findById.get(id) as Product | undefined,
 
     /**
      * Set price and/or stock; omitted fields are left alone.
@@ -52,8 +53,20 @@ export function productRepository(db: DB) {
      * @param changes.inventory - New absolute stock.
      * @param now - Timestamp for `updated_at`.
      */
-    update(id: string, changes: { priceCents?: number | undefined; inventory?: number | undefined }, now: string): void {
-      update.run({ id, priceCents: changes.priceCents ?? null, inventory: changes.inventory ?? null, now });
+    update(
+      id: string,
+      changes: {
+        priceCents?: number | undefined;
+        inventory?: number | undefined;
+      },
+      now: string,
+    ): void {
+      update.run({
+        id,
+        priceCents: changes.priceCents ?? null,
+        inventory: changes.inventory ?? null,
+        now,
+      });
     },
 
     /**

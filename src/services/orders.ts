@@ -2,11 +2,11 @@
  * Read access to placed orders. Orders are built only from their own snapshot,
  * so they never change when products do.
  */
-import type { OrderView } from '../api/responses.ts';
-import type { Order } from '../models/index.ts';
-import type { DataStore } from '../db/store.ts';
-import { AppError } from '../errors.ts';
-import { CURRENCY } from '../money.ts';
+import type { OrderView } from "../api/responses.ts";
+import type { Order } from "../models/index.ts";
+import type { DataStore } from "../db/store.ts";
+import { AppError } from "../errors.ts";
+import { CURRENCY } from "../money.ts";
 
 export type { OrderView };
 
@@ -21,7 +21,7 @@ export function toOrderView(order: Order): OrderView {
     id: order.id,
     orderNumber: order.orderNumber,
     cartId: order.cartId,
-    status: 'placed',
+    status: "placed",
     currency: CURRENCY,
     items: order.items.map((i) => ({
       productId: i.productId,
@@ -33,7 +33,11 @@ export function toOrderView(order: Order): OrderView {
     subtotalCents: order.subtotalCents,
     discount:
       order.couponCode !== null && order.discountPercent !== null
-        ? { couponCode: order.couponCode, percent: order.discountPercent, amountCents: order.discountCents }
+        ? {
+            couponCode: order.couponCode,
+            percent: order.discountPercent,
+            amountCents: order.discountCents,
+          }
         : null,
     discountCents: order.discountCents,
     totalCents: order.totalCents,
@@ -51,7 +55,10 @@ export function toOrderView(order: Order): OrderView {
  */
 export function getOrder(store: DataStore, orderId: string): OrderView {
   const order = store.orders.findById(orderId);
-  if (!order) throw new AppError('ORDER_NOT_FOUND', `Order ${orderId} does not exist`, { orderId });
+  if (!order)
+    throw new AppError("ORDER_NOT_FOUND", `Order ${orderId} does not exist`, {
+      orderId,
+    });
   return toOrderView(order);
 }
 

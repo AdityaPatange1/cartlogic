@@ -2,13 +2,25 @@
  * The DataStore: everything services know about persistence. Repositories that speak domain
  * models, plus `write`/`read` to decide what's atomic. No SQL or driver types get past here.
  */
-import type { DB } from './index.ts';
-import { cartRepository, type CartRepository } from './repositories/carts.ts';
-import { couponRepository, type CouponRepository } from './repositories/coupons.ts';
-import { orderRepository, type OrderRepository } from './repositories/orders.ts';
-import { productRepository, type ProductRepository } from './repositories/products.ts';
-import { reportRepository, type ReportRepository } from './repositories/reports.ts';
-import { readTransaction, writeTransaction } from './tx.ts';
+import type { DB } from "./index.ts";
+import { cartRepository, type CartRepository } from "./repositories/carts.ts";
+import {
+  couponRepository,
+  type CouponRepository,
+} from "./repositories/coupons.ts";
+import {
+  orderRepository,
+  type OrderRepository,
+} from "./repositories/orders.ts";
+import {
+  productRepository,
+  type ProductRepository,
+} from "./repositories/products.ts";
+import {
+  reportRepository,
+  type ReportRepository,
+} from "./repositories/reports.ts";
+import { readTransaction, writeTransaction } from "./tx.ts";
 
 /**
  * Persistence as seen by services. Repository calls inside `write`/`read` join that transaction.
@@ -57,7 +69,7 @@ export interface DataStore {
  * @returns The store.
  */
 export function createDataStore(db: DB): DataStore {
-  const ping = db.prepare('SELECT 1');
+  const ping = db.prepare("SELECT 1");
   return {
     products: productRepository(db),
     carts: cartRepository(db),

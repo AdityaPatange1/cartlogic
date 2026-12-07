@@ -51,9 +51,13 @@ export class AppError extends Error {
    * @param message - Human-readable message.
    * @param details - Optional extra context.
    */
-  constructor(code: ErrorCode, message: string, details?: Record<string, unknown>) {
+  constructor(
+    code: ErrorCode,
+    message: string,
+    details?: Record<string, unknown>,
+  ) {
     super(message);
-    this.name = 'AppError';
+    this.name = "AppError";
     this.code = code;
     this.status = ERROR_STATUS[code];
     this.details = details;
@@ -68,6 +72,9 @@ export class AppError extends Error {
  * @param message - What was expected.
  * @throws Error If the condition is falsy.
  */
-export function invariant(condition: unknown, message: string): asserts condition {
+export function invariant(
+  condition: unknown,
+  message: string,
+): asserts condition {
   if (!condition) throw new Error(`Invariant violated: ${message}`);
 }

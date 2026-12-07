@@ -259,6 +259,7 @@ milestone) is a check-then-write. Under concurrency, a check that runs outside t
 critical section is a race.
 
 **Options considered:**
+
 1. In-memory maps with a mutex. Simple, but persistence and multi-instance behaviour would be
    hand-waved, and the brief values seeing invariants held under overlap.
 2. PostgreSQL with row locks (`SELECT … FOR UPDATE`) or `SERIALIZABLE`. The most production-like,
@@ -288,11 +289,12 @@ run separate connections against one file, with nothing but SQLite locking betwe
 order or decrement stock twice, and it should ideally return the original result.
 
 **Options considered:**
+
 1. A required `Idempotency-Key` header with a stored `(key, request fingerprint, response)` table,
    as in Stripe's API.
 2. A client-generated order id (PUT `/orders/{id}`).
 3. Use the cart itself: one cart produces at most one order, so a repeated checkout of the same
-   cart *is* the retry.
+   cart _is_ the retry.
 
 **Choice:** Option 3. A repeat with the same coupon (or none) returns the original order with
 `200` and `Idempotent-Replayed: true`. A repeat with a different coupon gets
@@ -316,6 +318,7 @@ such as payments (§8).
 cart.
 
 **Options considered:**
+
 1. Lock the price when the item is added and honour it at checkout. Stale carts can then exploit
    old prices indefinitely.
 2. Remember the price seen at add time and reject the checkout with `PRICE_CHANGED` if it moved,
@@ -342,6 +345,7 @@ schema change.
 **Context:** Overselling must be impossible, but a cart is not a purchase.
 
 **Options considered:**
+
 1. Reserve stock when an item is added, with a TTL and a release job.
 2. No reservation. Validate at add (fail fast) and authoritatively at checkout.
 
@@ -363,6 +367,7 @@ warns in advance.
 brief says payment may be treated as success.
 
 **Options considered:**
+
 1. A fake payment gateway behind an interface. Checkout would reserve stock and the coupon
    (pending order), call the gateway, then confirm or release.
 2. No payment step. Validate, claim the coupon, write the order, decrement stock and close the
@@ -386,6 +391,7 @@ confirm or release with an idempotency key toward the provider.
 only if the milestone hasn't been rewarded.
 
 **Options considered:**
+
 1. Auto-generate a coupon inside the nth checkout.
 2. Admin request generates one coupon for the oldest unrewarded milestone (drain a backlog).
 3. Admin request generates all owed coupons.
@@ -411,6 +417,7 @@ without mutating anything.
 milestone endpoint. The original schema required every coupon to have a milestone.
 
 **Options considered:**
+
 1. Reuse `POST /admin/coupons` with a flag that bypasses the milestone rule.
 2. A separate `manual_coupons` table.
 3. One `coupons` table with a `kind` column and a nullable `milestone`, plus a separate endpoint.
@@ -420,6 +427,7 @@ milestone endpoint. The original schema required every coupon to have a mileston
 `POST /admin/coupons/manual` creates manual coupons.
 
 **Why:**
+
 - A flag on the existing endpoint would mix two different rules behind one URL, and make the
   milestone endpoint's errors harder to reason about.
 - A second table would force checkout, code uniqueness and the report to look in two places.
@@ -427,6 +435,7 @@ milestone endpoint. The original schema required every coupon to have a mileston
   query (`milestone >= n`) ignores NULLs, so manual coupons can't affect rewards.
 
 **Consequences:**
+
 - SQLite can't relax `NOT NULL` in place, so the migration rebuilds the table. That requires
   foreign-key enforcement to be off, which can only be changed outside a transaction. The migration
   runner now switches it off around migrations and rejects any migration that leaves
@@ -435,7 +444,7 @@ milestone endpoint. The original schema required every coupon to have a mileston
 - The API's `Coupon` gained `kind`, and `milestone` became nullable. That's a breaking change for a
   client that assumed a number. Acceptable before a first release; afterwards it would need
   versioning.
-- Creating a manual coupon *without* a custom code isn't idempotent: a retry makes a second coupon.
+- Creating a manual coupon _without_ a custom code isn't idempotent: a retry makes a second coupon.
   Clients that may retry should send a code (see deferred items).
 
 ### Decision: Strict request validation, including rejecting unknown fields
@@ -465,6 +474,7 @@ The error contract did not change: the existing tests passed unmodified across t
 separately from the code drifts, and a stale spec is worse than none because clients trust it.
 
 **Options considered:**
+
 1. Hand-write `openapi.yaml` and serve it. This is simple, but nothing ties it to the code.
 2. Generate the spec from JSDoc comments (`swagger-jsdoc`). Comments drift just like YAML, and
    types are restated in prose.
@@ -474,6 +484,7 @@ separately from the code drifts, and a stale spec is worse than none because cli
    `@asteasolutions/zod-to-openapi`, and keep Express.
 
 **Choice:** Option 4.
+
 - `src/api/requests.ts` and `src/api/responses.ts` hold the schemas, and `src/api/openapi.ts`
   registers all 15 operations (operationIds, tags, parameters, bodies, success and error responses,
   checkout's `Location`/`Idempotent-Replayed` headers, `Retry-After` on 503).
@@ -481,21 +492,23 @@ separately from the code drifts, and a stale spec is worse than none because cli
   `docs/openapi.json` (`npm run openapi`).
 
 **Why:** One definition feeds three consumers. Request schemas validate input at runtime.
-Response schemas *are* the service return types (`z.infer`), so the compiler rejects drift. Both
+Response schemas _are_ the service return types (`z.infer`), so the compiler rejects drift. Both
 generate the spec. Four further guards keep the documentation honest:
-- *Error codes:* each operation lists its codes, and a helper groups them by the HTTP status each
+
+- _Error codes:_ each operation lists its codes, and a helper groups them by the HTTP status each
   code maps to, so a code can never be documented under the wrong status.
   `Record<ErrorCode, …>` forces every code to have a description and an example.
-- *Runtime contract checks:* `src/api/contract.ts` checks every JSON response in the test suite
+- _Runtime contract checks:_ `src/api/contract.ts` checks every JSON response in the test suite
   against its operation: documented status, strict schema match, and documented error code. All
   existing tests became contract tests with no edits, and dedicated tests prove the checker
   catches each kind of violation.
-- *Spec validity:* the document is validated against the official OpenAPI 3.1 JSON Schema
+- _Spec validity:_ the document is validated against the official OpenAPI 3.1 JSON Schema
   (`@seriousme/openapi-schema-validator`).
-- *Staleness:* a test fails if the committed `docs/openapi.json` is stale, or if any documented
+- _Staleness:_ a test fails if the committed `docs/openapi.json` is stale, or if any documented
   operation isn't routed.
 
 **Consequences:**
+
 - Adding or changing an endpoint means updating its schemas and its registration, or tests fail.
   That is the point.
 - Response objects are strict, so adding a response field is a deliberate spec change.
@@ -513,6 +526,7 @@ had to read SQL to follow a business rule. Keeping persistence behind its own la
 contains the cost of the Postgres move discussed in §8.
 
 **Options considered:**
+
 1. Keep SQL in the services. Fewest files, but business rules and storage stay entangled.
 2. Adopt an ORM (Prisma, TypeORM) or query builder (Drizzle, Kysely). Typed queries, but it adds a
    dependency and abstractions on top of a very small schema. Most ORMs are async, which conflicts
@@ -523,16 +537,17 @@ contains the cost of the Postgres move discussed in §8.
 
 **Choice:** Option 3. The layers are routes → services → `DataStore` (`src/db/store.ts`) →
 repositories (`src/db/repositories/*.ts`) → better-sqlite3.
+
 - Repositories hold all SQL as statements prepared once, and return typed camelCase domain
   models (`src/models/`, see the next decision), never rows.
 - The race-critical writes are explicit repository operations that report whether they applied:
   `products.decrementInventory` and `coupons.claim`.
-- Services decide *what* must be atomic (`store.write(() => …)`, `store.read(() => …)`) and
+- Services decide _what_ must be atomic (`store.write(() => …)`, `store.read(() => …)`) and
   contain the business rules, but no SQL and no driver types.
 - The driver layer raises its own `DatabaseBusyError`. The HTTP layer maps it to
   `503 SERVICE_BUSY`, so `src/db` doesn't depend on the API's error model.
 - `test/architecture.test.ts` enforces the rules: SQL only in `src/db`, services import only
-  the `DataStore` *type* from `src/db`, routes import only the `DataStore` type, and `src/db`
+  the `DataStore` _type_ from `src/db`, routes import only the `DataStore` type, and `src/db`
   imports nothing from the layers above it.
 
 **Why:** Each business rule now reads as domain code. Checkout reads as "check stock, price,
@@ -542,6 +557,7 @@ tested on their own (`test/repositories.test.ts`), and the layering is checked b
 than by convention.
 
 **Consequences:**
+
 - There are more files, and simple reads go through one extra hop.
 - The `DataStore` interface is synchronous because the current driver is. A Postgres
   implementation (§8) would need an async interface, and `store.write` would become an async
@@ -560,6 +576,7 @@ order snapshots, totals) were documented in DECISIONS.md and the schema, but not
 meets the type.
 
 **Options considered:**
+
 1. Reuse the API response types (`z.infer` of the OpenAPI schemas) as the domain types.
 2. Reuse the row shapes, as an ORM would generate them.
 3. Keep a separate set of domain models in their own folder, one per file, each documenting its
@@ -568,6 +585,7 @@ meets the type.
 **Choice:** Option 3. `src/models/` holds Product, Cart (with its `CartStatus` lifecycle),
 CartLine, Order, OrderItem, Coupon, and the report read models ProductSales, OrderTotals and
 CouponCounts. There is one model per file, plus an `index.ts` that maps how they relate.
+
 - **Documentation:** each model documents its purpose, lifecycle and state transitions, every
   field (meaning, units, constraints), the invariants it takes part in (I1–I8), where each is
   enforced (service logic, conditional repository write, or schema constraint), its
@@ -579,6 +597,7 @@ CouponCounts. There is one model per file, plus an `index.ts` that maps how they
   imports everywhere else.
 
 **Why:**
+
 - Option 1 would tie internal logic to the public contract, so every API change would ripple into
   the services, and internal fields could leak into responses.
 - Option 2 would leak storage naming and structure (an order's items live in a separate table)
@@ -588,6 +607,7 @@ CouponCounts. There is one model per file, plus an `index.ts` that maps how they
 - Putting the invariant documentation on the types puts it where it's needed when changing code.
 
 **Consequences:**
+
 - There are three representations of each concept, with small mapping functions between them,
   which is accepted in exchange for independence.
 - The API's product type was renamed `ProductView` to free the domain name. The OpenAPI component
@@ -601,6 +621,7 @@ CouponCounts. There is one model per file, plus an `index.ts` that maps how they
 business rules live. Comments that no tool checks go missing on new code and drift on old code.
 
 **Options considered:**
+
 1. Write JSDoc by convention only.
 2. Use ESLint with typescript-eslint and eslint-plugin-jsdoc, the usual setup.
 3. Write a custom presence check as a test, using a TypeScript parser.
@@ -608,6 +629,7 @@ business rules live. Comments that no tool checks go missing on new code and dri
    eslint-plugin-jsdoc through oxlint's `jsPlugins` for the rules oxlint lacks.
 
 **Choice:** Option 4.
+
 - `npm run lint` runs JSDoc rules only (oxlint's correctness category is off, so this is not a
   style overhaul).
 - **Presence:** `require-jsdoc` covers every function, arrow assigned to a variable, class,
@@ -619,6 +641,7 @@ business rules live. Comments that no tool checks go missing on new code and dri
 - The lint is part of `npm run check`.
 
 **Why:**
+
 - Option 2 doesn't work here. TypeScript 7's npm package no longer exposes the compiler API that
   typescript-eslint parses with, so ESLint can't read this project.
 - Option 3 would mean maintaining a bespoke parser and rules.
@@ -627,13 +650,14 @@ business rules live. Comments that no tool checks go missing on new code and dri
   undocumented function and on a misnamed `@param`.
 
 **Consequences:**
+
 - eslint-plugin-jsdoc depends on `@typescript-eslint/utils`, whose peer range is
   `typescript < 6.1`, so `npm install` prints `ERESOLVE overriding peer dependency` warnings and
   `npm ls` marks `typescript` as invalid. The rules in use run on oxlint's AST and never call the
   TypeScript API. The warnings will disappear when typescript-eslint supports TypeScript 7.
 - oxlint's `jsPlugins` support is still young. If it regresses, the fallback is option 3.
 - Test files (`*.test.ts`) aren't linted. Their `describe`/`it` names already document intent.
-- Comments can still be *wrong* while present. Review catches that, and the agent guides require
+- Comments can still be _wrong_ while present. Review catches that, and the agent guides require
   updating JSDoc in the same commit as behaviour.
 
 ### Decision: Database constraints as a second line of defence
@@ -704,15 +728,15 @@ and creates nothing. Without one, every call creates a new coupon.
 
 **How this is tested** (`test/concurrency.test.ts`):
 
-- *HTTP overlap:* 10 simultaneous checkouts for 3 units (exactly 3 orders, stock 0), the same
+- _HTTP overlap:_ 10 simultaneous checkouts for 3 units (exactly 3 orders, stock 0), the same
   checkout fired 8× (1 order, 7 replays, stock decremented once), 6 carts racing for one coupon
   (1 winner, the other 5 carts untouched and still open), and 6 concurrent coupon generations
   (1 coupon).
-- *Separate connections:* worker threads, each with its own SQLite connection to a shared file,
+- _Separate connections:_ worker threads, each with its own SQLite connection to a shared file,
   released together from a `SharedArrayBuffer` barrier. They repeat the oversell, coupon race,
   duplicate checkout and coupon generation scenarios, plus concurrent first-time startup. Nothing
   in JavaScript serialises them; only the database does.
-- *Lock timeout:* another connection holds the write lock, checkout returns `503 SERVICE_BUSY`, and
+- _Lock timeout:_ another connection holds the write lock, checkout returns `503 SERVICE_BUSY`, and
   the retry succeeds after release.
 
 These tests found two real bugs. Concurrent instances could both try to apply the same migration,
@@ -878,7 +902,8 @@ Beyond a single host I would move to PostgreSQL, designed like this:
 ### PostgreSQL: stock
 
 **PostgreSQL design:** `UPDATE products SET inventory = inventory - $q WHERE id = $id AND inventory
->= $q RETURNING inventory`, which is atomic per row with no explicit lock. For multi-line carts,
+
+> = $q RETURNING inventory`, which is atomic per row with no explicit lock. For multi-line carts,
 update rows in a fixed order (by `product_id`) to avoid deadlocks. `CHECK (inventory >= 0)` stays.
 
 ### PostgreSQL: one order per cart

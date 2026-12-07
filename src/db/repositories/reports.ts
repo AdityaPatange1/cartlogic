@@ -1,8 +1,12 @@
 /**
  * Read-only SQL for the sales report.
  */
-import type { DB } from '../index.ts';
-import type { CouponCounts, OrderTotals, ProductSales } from '../../models/index.ts';
+import type { DB } from "../index.ts";
+import type {
+  CouponCounts,
+  OrderTotals,
+  ProductSales,
+} from "../../models/index.ts";
 
 /**
  * Create the report repository. Run its queries inside one `store.read` for a consistent snapshot.

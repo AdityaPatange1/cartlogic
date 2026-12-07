@@ -1,7 +1,7 @@
 /**
  * How a coupon came to exist: earned by an order milestone, or issued by an admin.
  */
-export type CouponKind = 'milestone' | 'manual';
+export type CouponKind = "milestone" | "manual";
 
 /**
  * A single-use percent-off coupon.

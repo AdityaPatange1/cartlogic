@@ -1,4 +1,4 @@
-import type { OrderItem } from './order-item.ts';
+import type { OrderItem } from "./order-item.ts";
 
 /**
  * A placed order, created once by checking out a cart and never changed afterwards.

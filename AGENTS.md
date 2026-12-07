@@ -6,7 +6,7 @@ repository. [`CLAUDE.md`](./CLAUDE.md) has the full project context. The origina
 
 ## What this is
 
-A TypeScript (Node.js 26 LTS) Express + SQLite backend for ecommerce checkout with an "every *n*th order earns an *x*%
+A TypeScript (Node.js 26 LTS) Express + SQLite backend for ecommerce checkout with an "every *n*th order earns an _x_%
 coupon" reward. The evaluation focuses on **correctness under retries and concurrency**, not CRUD
 volume.
 
@@ -56,7 +56,7 @@ is required, the code is optional, and they never affect milestones.
 ## Rules
 
 1. **Layering:** routes → services → `DataStore` → repositories → driver. No SQL outside `src/db/`.
-   Services import only the `DataStore` *type* from `src/db/`, and `src/db/` imports nothing from
+   Services import only the `DataStore` _type_ from `src/db/`, and `src/db/` imports nothing from
    the layers above it. Models (`src/models/`) are one interface per file, type-only, and imported
    with `import type`. `test/architecture.test.ts` enforces this.
 2. **TypeScript, strict.** Import relative modules with `.ts` extensions, use `import type` for
@@ -76,7 +76,7 @@ is required, the code is optional, and they never affect milestones.
 9. **Admin endpoints** are under `/admin/*`. Reports must be read-only and reconcile with stored data.
 10. **Migrations are append-only.** Add a new numbered file and never modify an applied one.
 11. **Tests must include concurrent or repeated operations** (for example `Promise.all` checkouts,
-   retried idempotent requests, coupon races) and assert invariants, not just status codes.
+    retried idempotent requests, coupon races) and assert invariants, not just status codes.
 12. **Document every element with JSDoc.** Give each function, method, interface, member and
     exported constant a summary, `@param name - …`, `@returns` and `@throws` (AppError codes with
     statuses). `npm run lint` enforces it. See CLAUDE.md → "Code documentation" for the style.

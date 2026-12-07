@@ -1,9 +1,9 @@
 /**
  * Entrypoint: load config, open the database, start listening, shut down cleanly.
  */
-import { createApp } from './app.ts';
-import { loadConfig } from './config.ts';
-import { openDatabase } from './db/index.ts';
+import { createApp } from "./app.ts";
+import { loadConfig } from "./config.ts";
+import { openDatabase } from "./db/index.ts";
 
 const config = loadConfig();
 const db = openDatabase(config.databasePath);
@@ -26,5 +26,5 @@ function shutdown(signal: NodeJS.Signals): void {
   });
 }
 
-process.on('SIGINT', () => shutdown('SIGINT'));
-process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));

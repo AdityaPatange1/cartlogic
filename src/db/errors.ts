@@ -10,7 +10,10 @@ export class DatabaseBusyError extends Error {
    * @param options.cause - The original SQLite error.
    */
   constructor(options?: { cause?: unknown }) {
-    super('Database is busy; the operation was not applied and can be retried', options);
-    this.name = 'DatabaseBusyError';
+    super(
+      "Database is busy; the operation was not applied and can be retried",
+      options,
+    );
+    this.name = "DatabaseBusyError";
   }
 }

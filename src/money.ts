@@ -4,7 +4,7 @@
  */
 
 /** The one currency we deal in. */
-export const CURRENCY = 'USD';
+export const CURRENCY = "USD";
 
 /**
  * Make sure a money value is a non-negative safe integer.
@@ -15,7 +15,9 @@ export const CURRENCY = 'USD';
  */
 function assertCents(value: number, label: string): void {
   if (!Number.isSafeInteger(value) || value < 0) {
-    throw new RangeError(`${label} must be a non-negative safe integer number of cents, got ${value}`);
+    throw new RangeError(
+      `${label} must be a non-negative safe integer number of cents, got ${value}`,
+    );
   }
 }
 
@@ -28,10 +30,10 @@ function assertCents(value: number, label: string): void {
  * @throws RangeError On invalid input or overflow.
  */
 export function lineTotal(unitPriceCents: number, quantity: number): number {
-  assertCents(unitPriceCents, 'unitPriceCents');
-  assertCents(quantity, 'quantity');
+  assertCents(unitPriceCents, "unitPriceCents");
+  assertCents(quantity, "quantity");
   const total = unitPriceCents * quantity;
-  assertCents(total, 'line total');
+  assertCents(total, "line total");
   return total;
 }
 
@@ -45,10 +47,10 @@ export function lineTotal(unitPriceCents: number, quantity: number): number {
 export function sumCents(values: readonly number[]): number {
   let total = 0;
   for (const v of values) {
-    assertCents(v, 'amount');
+    assertCents(v, "amount");
     total += v;
   }
-  assertCents(total, 'sum');
+  assertCents(total, "sum");
   return total;
 }
 
@@ -62,12 +64,14 @@ export function sumCents(values: readonly number[]): number {
  * @throws RangeError On invalid input.
  */
 export function percentDiscount(amountCents: number, percent: number): number {
-  assertCents(amountCents, 'amountCents');
+  assertCents(amountCents, "amountCents");
   if (!Number.isInteger(percent) || percent < 0 || percent > 100) {
-    throw new RangeError(`percent must be an integer in [0, 100], got ${percent}`);
+    throw new RangeError(
+      `percent must be an integer in [0, 100], got ${percent}`,
+    );
   }
   const scaled = amountCents * percent; // exact: both are integers
-  assertCents(scaled, 'scaled amount');
+  assertCents(scaled, "scaled amount");
   const discount = Math.floor((scaled + 50) / 100); // half-up on a non-negative integer
   return Math.min(discount, amountCents);
 }

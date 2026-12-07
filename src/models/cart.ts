@@ -2,7 +2,7 @@
  * Where a cart is in its one-way life: `open` → `checked_out`.
  * A checked-out cart can't change; checking it out again replays its order.
  */
-export type CartStatus = 'open' | 'checked_out';
+export type CartStatus = "open" | "checked_out";
 
 /**
  * A customer's cart. It stores no prices: views and checkout price it live.

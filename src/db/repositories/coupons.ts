@@ -1,8 +1,8 @@
 /**
  * SQL for `coupons`.
  */
-import type { DB } from '../index.ts';
-import type { Coupon } from '../../models/index.ts';
+import type { DB } from "../index.ts";
+import type { Coupon } from "../../models/index.ts";
 
 /** Columns mapped onto the Coupon model. */
 const COLUMNS = `code, kind, milestone, discount_percent AS discountPercent, created_at AS createdAt,
@@ -15,15 +15,23 @@ const COLUMNS = `code, kind, milestone, discount_percent AS discountPercent, cre
  * @returns Coupon queries.
  */
 export function couponRepository(db: DB) {
-  const findByCode = db.prepare(`SELECT ${COLUMNS} FROM coupons WHERE code = ?`);
-  const list = db.prepare(`SELECT ${COLUMNS} FROM coupons ORDER BY created_at, code`);
-  const firstAtOrAfter = db.prepare('SELECT code FROM coupons WHERE milestone >= ? ORDER BY milestone LIMIT 1').pluck();
+  const findByCode = db.prepare(
+    `SELECT ${COLUMNS} FROM coupons WHERE code = ?`,
+  );
+  const list = db.prepare(
+    `SELECT ${COLUMNS} FROM coupons ORDER BY created_at, code`,
+  );
+  const firstAtOrAfter = db
+    .prepare(
+      "SELECT code FROM coupons WHERE milestone >= ? ORDER BY milestone LIMIT 1",
+    )
+    .pluck();
   const insert = db.prepare(
     `INSERT INTO coupons (code, kind, milestone, discount_percent, created_at)
      VALUES (@code, @kind, @milestone, @discountPercent, @createdAt)`,
   );
   const claim = db.prepare(
-    'UPDATE coupons SET redeemed_order_id = @orderId, redeemed_at = @now WHERE code = @code AND redeemed_order_id IS NULL',
+    "UPDATE coupons SET redeemed_order_id = @orderId, redeemed_at = @now WHERE code = @code AND redeemed_order_id IS NULL",
   );
 
   return {
@@ -33,7 +41,8 @@ export function couponRepository(db: DB) {
      * @param code - Coupon code.
      * @returns The coupon, or undefined.
      */
-    findByCode: (code: string): Coupon | undefined => findByCode.get(code) as Coupon | undefined,
+    findByCode: (code: string): Coupon | undefined =>
+      findByCode.get(code) as Coupon | undefined,
 
     /**
      * All coupons.
@@ -56,7 +65,12 @@ export function couponRepository(db: DB) {
      *
      * @param coupon - The coupon's generation fields.
      */
-    insert(coupon: Pick<Coupon, 'code' | 'kind' | 'milestone' | 'discountPercent' | 'createdAt'>): void {
+    insert(
+      coupon: Pick<
+        Coupon,
+        "code" | "kind" | "milestone" | "discountPercent" | "createdAt"
+      >,
+    ): void {
       insert.run(coupon);
     },
 
@@ -69,7 +83,8 @@ export function couponRepository(db: DB) {
      * @param now - Timestamp.
      * @returns False (and no change) if it was already used.
      */
-    claim: (code: string, orderId: string, now: string): boolean => claim.run({ code, orderId, now }).changes === 1,
+    claim: (code: string, orderId: string, now: string): boolean =>
+      claim.run({ code, orderId, now }).changes === 1,
   };
 }
 

@@ -31,7 +31,11 @@ Every non-2xx response has this shape:
   "error": {
     "code": "INSUFFICIENT_INVENTORY",
     "message": "Not enough inventory to fulfil the cart",
-    "details": { "items": [{ "productId": "limited-edition-print", "requested": 3, "available": 1 }] }
+    "details": {
+      "items": [
+        { "productId": "limited-edition-print", "requested": 3, "available": 1 }
+      ]
+    }
   }
 }
 ```
@@ -39,26 +43,26 @@ Every non-2xx response has this shape:
 `code` is stable, and clients should branch on it. `message` is for humans. `details` is optional
 and code-specific. Each code always maps to the same HTTP status:
 
-| Status | Code                          | Meaning |
-| ------ | ----------------------------- | ------- |
-| 400    | `INVALID_JSON`                | Body is not valid JSON |
-| 400    | `VALIDATION_ERROR`            | Body has the wrong shape, an invalid value or unknown fields. `details.field` names the first offending field. `details.issues[]` lists every problem as `{ path, message }`. Unknown fields also carry `unknownFields` and `allowedFields` |
-| 404    | `NOT_FOUND`                   | Unknown route |
-| 404    | `PRODUCT_NOT_FOUND`           | Product id (path or body) does not exist |
-| 404    | `CART_NOT_FOUND`              | Cart id does not exist |
-| 404    | `CART_ITEM_NOT_FOUND`         | Product is not in this cart |
-| 404    | `ORDER_NOT_FOUND`             | Order id does not exist |
-| 409    | `ITEM_ALREADY_IN_CART`        | Product already in cart. Use `PATCH` to change its quantity |
-| 409    | `CART_ALREADY_CHECKED_OUT`    | Cart is closed. `details.orderId` points to its order |
-| 409    | `INSUFFICIENT_INVENTORY`      | Requested quantity exceeds current stock. `details.items[]` lists each shortfall |
-| 409    | `COUPON_ALREADY_REDEEMED`     | Coupon was already used by another order |
-| 409    | `COUPON_CODE_TAKEN`           | A manual coupon's custom code is already in use. `details.code` names it |
-| 409    | `MILESTONE_NOT_REACHED`       | No order milestone reached yet, so no coupon can be generated |
-| 409    | `MILESTONE_ALREADY_REWARDED`  | The latest milestone already has a coupon |
-| 422    | `CART_EMPTY`                  | Checkout of a cart with no items |
-| 422    | `COUPON_NOT_FOUND`            | `couponCode` does not exist |
-| 500    | `INTERNAL_ERROR`              | Unexpected failure. Nothing partial was committed |
-| 503    | `SERVICE_BUSY`                | Could not get the database write lock in time. Safe to retry, and `Retry-After: 1` is set |
+| Status | Code                         | Meaning                                                                                                                                                                                                                                     |
+| ------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `INVALID_JSON`               | Body is not valid JSON                                                                                                                                                                                                                      |
+| 400    | `VALIDATION_ERROR`           | Body has the wrong shape, an invalid value or unknown fields. `details.field` names the first offending field. `details.issues[]` lists every problem as `{ path, message }`. Unknown fields also carry `unknownFields` and `allowedFields` |
+| 404    | `NOT_FOUND`                  | Unknown route                                                                                                                                                                                                                               |
+| 404    | `PRODUCT_NOT_FOUND`          | Product id (path or body) does not exist                                                                                                                                                                                                    |
+| 404    | `CART_NOT_FOUND`             | Cart id does not exist                                                                                                                                                                                                                      |
+| 404    | `CART_ITEM_NOT_FOUND`        | Product is not in this cart                                                                                                                                                                                                                 |
+| 404    | `ORDER_NOT_FOUND`            | Order id does not exist                                                                                                                                                                                                                     |
+| 409    | `ITEM_ALREADY_IN_CART`       | Product already in cart. Use `PATCH` to change its quantity                                                                                                                                                                                 |
+| 409    | `CART_ALREADY_CHECKED_OUT`   | Cart is closed. `details.orderId` points to its order                                                                                                                                                                                       |
+| 409    | `INSUFFICIENT_INVENTORY`     | Requested quantity exceeds current stock. `details.items[]` lists each shortfall                                                                                                                                                            |
+| 409    | `COUPON_ALREADY_REDEEMED`    | Coupon was already used by another order                                                                                                                                                                                                    |
+| 409    | `COUPON_CODE_TAKEN`          | A manual coupon's custom code is already in use. `details.code` names it                                                                                                                                                                    |
+| 409    | `MILESTONE_NOT_REACHED`      | No order milestone reached yet, so no coupon can be generated                                                                                                                                                                               |
+| 409    | `MILESTONE_ALREADY_REWARDED` | The latest milestone already has a coupon                                                                                                                                                                                                   |
+| 422    | `CART_EMPTY`                 | Checkout of a cart with no items                                                                                                                                                                                                            |
+| 422    | `COUPON_NOT_FOUND`           | `couponCode` does not exist                                                                                                                                                                                                                 |
+| 500    | `INTERNAL_ERROR`             | Unexpected failure. Nothing partial was committed                                                                                                                                                                                           |
+| 503    | `SERVICE_BUSY`               | Could not get the database write lock in time. Safe to retry, and `Retry-After: 1` is set                                                                                                                                                   |
 
 ---
 
@@ -71,8 +75,18 @@ and code-specific. Each code always maps to the same HTTP status:
 ```json
 {
   "products": [
-    { "id": "canvas-sneakers", "name": "Canvas Sneakers", "priceCents": 5499, "inventory": 40 },
-    { "id": "limited-edition-print", "name": "Limited Edition Art Print", "priceCents": 12000, "inventory": 3 }
+    {
+      "id": "canvas-sneakers",
+      "name": "Canvas Sneakers",
+      "priceCents": 5499,
+      "inventory": 40
+    },
+    {
+      "id": "limited-edition-print",
+      "name": "Limited Edition Art Print",
+      "priceCents": 12000,
+      "inventory": 3
+    }
   ]
 }
 ```
@@ -142,13 +156,13 @@ Adds a product that is **not yet** in the cart.
 
 `201 Created` with the updated cart.
 
-| Status | Code | When |
-| ------ | ---- | ---- |
-| 400 | `VALIDATION_ERROR` | Missing or invalid `productId`/`quantity`, or unknown fields |
-| 404 | `CART_NOT_FOUND`, `PRODUCT_NOT_FOUND` | |
-| 409 | `ITEM_ALREADY_IN_CART` | The product is already in the cart (`details.quantity` is its current quantity). Adds never increment, so a retried add cannot double the quantity |
-| 409 | `INSUFFICIENT_INVENTORY` | `quantity` exceeds current stock |
-| 409 | `CART_ALREADY_CHECKED_OUT` | |
+| Status | Code                                  | When                                                                                                                                               |
+| ------ | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `VALIDATION_ERROR`                    | Missing or invalid `productId`/`quantity`, or unknown fields                                                                                       |
+| 404    | `CART_NOT_FOUND`, `PRODUCT_NOT_FOUND` |                                                                                                                                                    |
+| 409    | `ITEM_ALREADY_IN_CART`                | The product is already in the cart (`details.quantity` is its current quantity). Adds never increment, so a retried add cannot double the quantity |
+| 409    | `INSUFFICIENT_INVENTORY`              | `quantity` exceeds current stock                                                                                                                   |
+| 409    | `CART_ALREADY_CHECKED_OUT`            |                                                                                                                                                    |
 
 ### `PATCH /carts/:cartId/items/:productId`
 
@@ -186,12 +200,12 @@ and the cart is closed, or none of these happen.
 
 **Retries are safe.** The cart is the idempotency key:
 
-| Situation | Response |
-| --------- | -------- |
-| First successful checkout | `201 Created`, order body, `Location: /orders/{id}`, `Idempotent-Replayed: false` |
+| Situation                                                                      | Response                                                                                       |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| First successful checkout                                                      | `201 Created`, order body, `Location: /orders/{id}`, `Idempotent-Replayed: false`              |
 | Repeat of a successful checkout with the **same** `couponCode` (or none again) | `200 OK`, **the same order**, `Idempotent-Replayed: true`. Nothing is created or charged again |
-| Repeat with a **different** `couponCode` | `409 CART_ALREADY_CHECKED_OUT`, `details: { orderId, couponCode }` |
-| Repeat after a **failed** attempt | Evaluated again from scratch. Failed attempts leave no side effects |
+| Repeat with a **different** `couponCode`                                       | `409 CART_ALREADY_CHECKED_OUT`, `details: { orderId, couponCode }`                             |
+| Repeat after a **failed** attempt                                              | Evaluated again from scratch. Failed attempts leave no side effects                            |
 
 Validation runs in this order, and the first failure is returned: cart exists and is open (or
 replays) → cart not empty → stock covers every line → coupon exists and is unused.
@@ -206,10 +220,20 @@ replays) → cart not empty → stock covers every line → coupon exists and is
   "status": "placed",
   "currency": "USD",
   "items": [
-    { "productId": "denim-jacket", "productName": "Denim Jacket", "unitPriceCents": 7950, "quantity": 1, "lineTotalCents": 7950 }
+    {
+      "productId": "denim-jacket",
+      "productName": "Denim Jacket",
+      "unitPriceCents": 7950,
+      "quantity": 1,
+      "lineTotalCents": 7950
+    }
   ],
   "subtotalCents": 7950,
-  "discount": { "couponCode": "SAVE10-ZSSZY7WF", "percent": 10, "amountCents": 795 },
+  "discount": {
+    "couponCode": "SAVE10-ZSSZY7WF",
+    "percent": 10,
+    "amountCents": 795
+  },
   "discountCents": 795,
   "totalCents": 7155,
   "createdAt": "2026-12-06T17:56:33.102Z"
@@ -219,16 +243,16 @@ replays) → cart not empty → stock covers every line → coupon exists and is
 `discount` is `null` when no coupon was used. `totalCents = subtotalCents - discountCents`, and the
 discount is `round_half_up(subtotal × percent / 100)`, capped at the subtotal.
 
-| Status | Code | When |
-| ------ | ---- | ---- |
-| 400 | `VALIDATION_ERROR` | `couponCode` is not a non-empty string, or the body has unknown fields |
-| 404 | `CART_NOT_FOUND` | |
-| 409 | `CART_ALREADY_CHECKED_OUT` | Retry with a different coupon (see above) |
-| 409 | `INSUFFICIENT_INVENTORY` | `details.items[]` lists every line that stock cannot cover. Nothing is reserved or decremented |
-| 409 | `COUPON_ALREADY_REDEEMED` | The coupon is not consumed or affected otherwise |
-| 422 | `CART_EMPTY` | |
-| 422 | `COUPON_NOT_FOUND` | |
-| 503 | `SERVICE_BUSY` | Retry. It is safe for the reasons above |
+| Status | Code                       | When                                                                                           |
+| ------ | -------------------------- | ---------------------------------------------------------------------------------------------- |
+| 400    | `VALIDATION_ERROR`         | `couponCode` is not a non-empty string, or the body has unknown fields                         |
+| 404    | `CART_NOT_FOUND`           |                                                                                                |
+| 409    | `CART_ALREADY_CHECKED_OUT` | Retry with a different coupon (see above)                                                      |
+| 409    | `INSUFFICIENT_INVENTORY`   | `details.items[]` lists every line that stock cannot cover. Nothing is reserved or decremented |
+| 409    | `COUPON_ALREADY_REDEEMED`  | The coupon is not consumed or affected otherwise                                               |
+| 422    | `CART_EMPTY`               |                                                                                                |
+| 422    | `COUPON_NOT_FOUND`         |                                                                                                |
+| 503    | `SERVICE_BUSY`             | Retry. It is safe for the reasons above                                                        |
 
 ---
 
@@ -269,10 +293,10 @@ No body. `201 Created`:
 }
 ```
 
-| Status | Code | Details |
-| ------ | ---- | ------- |
-| 409 | `MILESTONE_NOT_REACHED` | `{ ordersPlaced, nthOrder, ordersUntilNextMilestone }` |
-| 409 | `MILESTONE_ALREADY_REWARDED` | `{ milestone, couponCode, ordersPlaced, ordersUntilNextMilestone }` |
+| Status | Code                         | Details                                                             |
+| ------ | ---------------------------- | ------------------------------------------------------------------- |
+| 409    | `MILESTONE_NOT_REACHED`      | `{ ordersPlaced, nthOrder, ordersUntilNextMilestone }`              |
+| 409    | `MILESTONE_ALREADY_REWARDED` | `{ milestone, couponCode, ordersPlaced, ordersUntilNextMilestone }` |
 
 Concurrent generation requests produce exactly one coupon per milestone.
 
@@ -307,10 +331,10 @@ A manual coupon redeems at checkout exactly like a milestone coupon: single use,
 and never consumed by a failed checkout. It never counts toward or against milestone rewards, so
 `POST /admin/coupons` behaves exactly as if it didn't exist.
 
-| Status | Code | When |
-| ------ | ---- | ---- |
-| 400 | `VALIDATION_ERROR` | Missing or invalid `discountPercent`, a malformed `code`, or unknown fields |
-| 409 | `COUPON_CODE_TAKEN` | Another coupon (of either kind) already uses this code |
+| Status | Code                | When                                                                        |
+| ------ | ------------------- | --------------------------------------------------------------------------- |
+| 400    | `VALIDATION_ERROR`  | Missing or invalid `discountPercent`, a malformed `code`, or unknown fields |
+| 409    | `COUPON_CODE_TAKEN` | Another coupon (of either kind) already uses this code                      |
 
 Retries: with a custom code, a retry gets `COUPON_CODE_TAKEN` and creates nothing. Without one,
 each call creates a new coupon, so send a code if your client may retry.
@@ -349,12 +373,32 @@ never auto-generated.
   "currency": "USD",
   "totalOrders": 3,
   "products": [
-    { "productId": "classic-tee", "name": "Classic Cotton T-Shirt", "quantitySold": 3, "grossRevenueCents": 5997 },
-    { "productId": "denim-jacket", "name": "Denim Jacket", "quantitySold": 1, "grossRevenueCents": 7950 },
-    { "productId": "wool-beanie", "name": "Wool Beanie", "quantitySold": 1, "grossRevenueCents": 1250 }
+    {
+      "productId": "classic-tee",
+      "name": "Classic Cotton T-Shirt",
+      "quantitySold": 3,
+      "grossRevenueCents": 5997
+    },
+    {
+      "productId": "denim-jacket",
+      "name": "Denim Jacket",
+      "quantitySold": 1,
+      "grossRevenueCents": 7950
+    },
+    {
+      "productId": "wool-beanie",
+      "name": "Wool Beanie",
+      "quantitySold": 1,
+      "grossRevenueCents": 1250
+    }
   ],
   "revenue": { "grossCents": 15197, "discountCents": 795, "netCents": 14402 },
-  "coupons": { "generated": 1, "available": 0, "redeemed": 1, "byKind": { "milestone": 1, "manual": 0 } },
+  "coupons": {
+    "generated": 1,
+    "available": 0,
+    "redeemed": 1,
+    "byKind": { "milestone": 1, "manual": 0 }
+  },
   "rewards": {
     "nthOrder": 2,
     "discountPercent": 10,
@@ -386,9 +430,9 @@ A mismatch is a 500 (a bug), never a silently wrong number.
 
 ## Meta
 
-| Method | Path            | Response |
-| ------ | --------------- | -------- |
-| GET    | `/`             | `200 {"message":"Hello, World!"}` |
+| Method | Path            | Response                              |
+| ------ | --------------- | ------------------------------------- |
+| GET    | `/`             | `200 {"message":"Hello, World!"}`     |
 | GET    | `/health`       | `200 {"status":"ok","database":"ok"}` |
-| GET    | `/openapi.json` | `200` with the OpenAPI 3.1 document |
-| GET    | `/docs`         | `200` Swagger UI (HTML) |
+| GET    | `/openapi.json` | `200` with the OpenAPI 3.1 document   |
+| GET    | `/docs`         | `200` Swagger UI (HTML)               |
