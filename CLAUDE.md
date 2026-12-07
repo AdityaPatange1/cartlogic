@@ -62,8 +62,12 @@ src/
   db/
     index.ts        # openDatabase(path): busy timeout, WAL (with retry), FKs, migrations
     migrate.ts      # applies migrations/NNN_name.sql, one BEGIN IMMEDIATE tx each, race-safe
-    tx.ts           # writeTransaction (BEGIN IMMEDIATE; SQLITE_BUSY → 503), readTransaction
-  services/         # domain logic: products, carts, checkout, orders, coupons, reports
+    tx.ts           # writeTransaction (BEGIN IMMEDIATE; SQLITE_BUSY → DatabaseBusyError), readTransaction
+    errors.ts       # DatabaseBusyError (app maps it to 503 SERVICE_BUSY)
+    records.ts      # typed camelCase records returned by repositories
+    store.ts        # DataStore = repositories + write/read units of work + ping
+    repositories/   # ALL SQL: products, carts, orders, coupons, reports (statements prepared once)
+  services/         # business rules only, no SQL: products, carts, checkout, orders, coupons, reports
   routes/           # thin routers: products, carts (incl. checkout), orders, admin
 migrations/         # 001 schema + constraints, 002 seed products (repo root; shared by src/ and dist/)
 test/
@@ -77,8 +81,20 @@ DECISIONS.md        # design decisions (update when semantics change)
 ```
 
 Keep the app factory free of side effects so tests can build isolated instances. Domain logic
-lives in `src/services/`. Each service takes a `db` handle and owns its transaction via
-`writeTransaction`. Route handlers stay thin: parse and validate, call the service, respond.
+lives in `src/services/`. Each service takes a `DataStore` and decides what is atomic by wrapping the
+unit of work in `store.write(() => …)` (or `store.read` for consistent multi-query reads). Route
+handlers stay thin: parse and validate, call the service, respond.
+
+**Layering rules (enforced by `test/architecture.test.ts`):**
+- SQL, `prepare`/`exec`/`pragma` and `better-sqlite3` appear only under `src/db/`. A new query
+  means a new repository method returning a record type, never SQL in a service.
+- Services import from `src/db/` only `import type { DataStore }` and record types.
+- Routes import from `src/db/` only the `DataStore` type.
+- `src/db/` never imports services, routes, `src/api`, `src/errors.ts` or the app. Repositories
+  return `undefined` or `false` for "not found" or "didn't apply". The *service* turns that into an
+  `AppError`.
+- Race-critical writes are conditional repository operations that report whether they applied
+  (`decrementInventory`, `claim`, `markCheckedOut`). Keep check-and-write in a single statement.
 Throw `AppError` for client-facing failures. New codes go in `ERROR_STATUS`, in `ERROR_DOCS`
 (`src/api/openapi.ts`, which the compiler enforces), and in `docs/API.md`.
 

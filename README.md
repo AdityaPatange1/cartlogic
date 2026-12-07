@@ -154,8 +154,12 @@ Numeric values must be positive integers. The process refuses to start if they a
 │   ├── db/
 │   │   ├── index.ts        # openDatabase(): pragmas (WAL, FKs, busy timeout) + migrations
 │   │   ├── migrate.ts      # Ordered, concurrency-safe SQL migration runner
-│   │   └── tx.ts           # writeTransaction (BEGIN IMMEDIATE, busy → 503), readTransaction
-│   ├── services/           # Domain logic; each takes a db handle and owns its transactions
+│   │   ├── tx.ts           # writeTransaction (BEGIN IMMEDIATE, busy → DatabaseBusyError), readTransaction
+│   │   ├── errors.ts       # DatabaseBusyError (driver-level; mapped to 503 by the HTTP layer)
+│   │   ├── records.ts      # Typed camelCase domain records returned by repositories
+│   │   ├── store.ts        # DataStore: repositories + write/read units of work (the services' only view of persistence)
+│   │   └── repositories/   # ALL SQL lives here: products, carts, orders, coupons, reports
+│   ├── services/           # Business rules only (no SQL); each takes a DataStore and decides what is atomic
 │   │   ├── products.ts
 │   │   ├── carts.ts
 │   │   ├── checkout.ts     # Atomic, idempotent checkout + coupon redemption
@@ -174,6 +178,8 @@ Numeric values must be positive integers. The process refuses to start if they a
 │   ├── concurrency.test.ts      # Races, retries, multi-connection contention, lock timeouts
 │   ├── checkout.test.ts, coupons.test.ts, carts.test.ts, products.test.ts, report.test.ts
 │   ├── schema.test.ts           # Database constraints reject invariant violations
+│   ├── repositories.test.ts     # Data layer in isolation: mapping, conditional writes, rollback
+│   ├── architecture.test.ts     # Enforces the layering (no SQL outside src/db, import rules)
 │   ├── openapi.test.ts          # Spec validity, staleness, routing, contract-checker behaviour
 │   ├── money.test.ts, migrate.test.ts, app.test.ts
 ├── docs/
@@ -191,6 +197,28 @@ Numeric values must be positive integers. The process refuses to start if they a
 ├── CLAUDE.md / AGENTS.md   # Guidance for AI coding agents
 └── PROBLEM_STATEMENT.md    # Original brief
 ```
+
+### Architecture
+
+```
+HTTP ─▶ routes (src/routes)        parse & validate (Zod) → call service → respond
+          │
+          ▼
+        services (src/services)    business rules, idempotency, pricing, coupons;
+          │                         decide what is atomic: store.write(() => …) / store.read(…)
+          ▼
+        DataStore (src/db/store.ts) repositories + transaction boundaries
+          │
+          ▼
+        repositories (src/db/repositories)  all SQL, typed records, conditional writes
+          │
+          ▼
+        better-sqlite3 ─▶ SQLite (WAL)   constraints as the last line of defence
+```
+
+Services contain no SQL and never see the driver. They depend only on the `DataStore` interface
+and record types. `test/architecture.test.ts` enforces this. See `DECISIONS.md`
+("Layered architecture with a repository-based data store").
 
 The app factory (`src/app.ts`) is kept separate from the listener (`src/server.ts`), so tests can
 build any number of isolated app instances, each with its own in-memory database, without binding

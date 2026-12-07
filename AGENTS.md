@@ -31,8 +31,10 @@ See `.env.example`.
 - `src/app.ts`: `createApp({ db, config })`, the Express factory. No side effects, no `listen`.
 - `src/server.ts`: process entrypoint.
 - `src/config.ts`: typed env parsing.
-- `src/db/`: `openDatabase()`, the race-safe migration runner, and `writeTransaction`/`readTransaction`.
-- `src/services/`: domain logic (products, carts, checkout, orders, coupons, reports). Thin routers live in `src/routes/`.
+- `src/db/`: the database layer: `openDatabase()`, the race-safe migration runner, transactions, and
+  `repositories/` (**all SQL lives here**), exposed to services through the `DataStore` interface (`store.ts`).
+- `src/services/`: business rules only (products, carts, checkout, orders, coupons, reports). **No SQL.**
+  Services take a `DataStore` and wrap atomic work in `store.write(() => …)`. Thin routers live in `src/routes/`.
 - `src/errors.ts`: error codes → HTTP status. `src/money.ts`: integer-cent math. `src/validation.ts`: `parseBody` (Zod → VALIDATION_ERROR).
 - `src/api/`: Zod request/response schemas and the OpenAPI registry (`openapi.ts`). This is the API contract.
 - `migrations/`: `NNN_name.sql` files (repo root, shared by `src/` and `dist/`).
@@ -49,28 +51,31 @@ be rewarded.
 
 ## Rules
 
-0. **TypeScript, strict.** Import relative modules with `.ts` extensions, use `import type` for
+1. **Layering:** routes → services → `DataStore` → repositories → driver. No SQL outside `src/db/`.
+   Services import only `DataStore` and record *types* from `src/db/`, and `src/db/` imports
+   nothing from the layers above it. `test/architecture.test.ts` enforces this.
+2. **TypeScript, strict.** Import relative modules with `.ts` extensions, use `import type` for
    types, and use only erasable syntax (no `enum`, `namespace` or parameter properties). No `any`.
-1. **Money is integer minor units (cents).** No floating-point arithmetic on money.
-2. **Multi-row state changes run in one immediate transaction** (`db.transaction(fn).immediate()`).
+3. **Money is integer minor units (cents).** No floating-point arithmetic on money.
+4. **Multi-row state changes run in one immediate transaction** (`db.transaction(fn).immediate()`).
    Re-validate stock and coupon state inside the transaction. Prefer conditional `UPDATE ... WHERE`
    plus unique/check constraints over read-then-write.
-3. **Checkout is idempotent with the cart as the key.** A repeat of a checked-out cart with the
+5. **Checkout is idempotent with the cart as the key.** A repeat of a checked-out cart with the
    same coupon replays the original order (200). A different coupon is `409 CART_ALREADY_CHECKED_OUT`.
-4. **Never oversell, never create a second order per cart, and never redeem a coupon twice or lose
+6. **Never oversell, never create a second order per cart, and never redeem a coupon twice or lose
    one to a failed checkout.**
-5. **Orders snapshot line items** (name, unit price, quantity, totals) so they stay explainable
+7. **Orders snapshot line items** (name, unit price, quantity, totals) so they stay explainable
    after product changes.
-6. **Errors** use `{ "error": { "code", "message", "details"? } }` with stable codes and correct
+8. **Errors** use `{ "error": { "code", "message", "details"? } }` with stable codes and correct
    HTTP statuses.
-7. **Admin endpoints** are under `/admin/*`. Reports must be read-only and reconcile with stored data.
-8. **Migrations are append-only.** Add a new numbered file and never modify an applied one.
-9. **Tests must include concurrent or repeated operations** (for example `Promise.all` checkouts,
+9. **Admin endpoints** are under `/admin/*`. Reports must be read-only and reconcile with stored data.
+10. **Migrations are append-only.** Add a new numbered file and never modify an applied one.
+11. **Tests must include concurrent or repeated operations** (for example `Promise.all` checkouts,
    retried idempotent requests, coupon races) and assert invariants, not just status codes.
-10. **The OpenAPI spec is the contract.** Every endpoint's request and response schemas live in
+12. **The OpenAPI spec is the contract.** Every endpoint's request and response schemas live in
     `src/api/` and are registered in `src/api/openapi.ts` with every error code it can return. Tests
     check every response against it. After API changes, run `npm run openapi` and commit the result.
-11. Record design choices, ambiguities and deferrals in `DECISIONS.md`. Keep the README API docs in
+13. Record design choices, ambiguities and deferrals in `DECISIONS.md`. Keep the README API docs in
     sync with the routes.
 
 ## Git
