@@ -219,18 +219,67 @@ without mutating anything.
 **Context:** Invalid products or quantities must not silently enter a cart, and errors must be
 useful.
 
-**Options considered:** Lenient parsing (coerce `"2"` to 2, ignore unknown keys), or a schema
-library (zod), or a small hand-written strict parser.
+**Options considered:** Lenient parsing (coerce `"2"` to 2, ignore unknown keys), or strict
+parsing, either hand-written or with a schema library.
 
-**Choice:** A small strict parser (`src/validation.ts`). Quantities must be JSON integers from 1
-to 1000. Unknown fields are a `VALIDATION_ERROR` that names them.
+**Choice:** Strict parsing. Bodies are `z.strictObject` schemas (`src/api/requests.ts`), and
+`parseBody` (`src/validation.ts`) maps the first Zod issue to the API's `VALIDATION_ERROR`
+contract (`details.field`, `unknownFields`, `allowedFields`, and every issue in `details.issues`).
+Quantities must be JSON integers from 1 to 1000. Unknown fields are rejected by name.
 
 **Why:** Ignoring unknown fields hides real mistakes. `{"coupon": "SAVE10-…"}` would otherwise
-check out at full price without any error. Three endpoints take bodies, which isn't enough to
-justify a dependency.
+check out at full price without any error. The first version was a small hand-written parser,
+because three endpoints didn't justify a dependency. It was replaced by Zod once an OpenAPI
+specification was required, so the same schema validates and documents each body (next decision).
+The error contract did not change: the existing tests passed unmodified across the swap.
 
-**Consequences:** Clients must send exact shapes. If the API grew, I'd move to a schema library
-that generates OpenAPI.
+**Consequences:** Clients must send exact shapes, and the spec says so (`additionalProperties: false`).
+
+### Decision: Schema-first API contract (Zod → OpenAPI 3.1), enforced by tests
+
+**Context:** The API needs a proper OpenAPI specification. A specification that is written
+separately from the code drifts, and a stale spec is worse than none because clients trust it.
+
+**Options considered:**
+1. Hand-write `openapi.yaml` and serve it. This is simple, but nothing ties it to the code.
+2. Generate the spec from JSDoc comments (`swagger-jsdoc`). Comments drift just like YAML, and
+   types are restated in prose.
+3. Adopt a schema-driven framework (Fastify + TypeBox, tsoa, NestJS). Strong, but it means
+   rewriting the HTTP layer for a documentation concern.
+4. Define requests and responses once as Zod schemas, generate the spec with
+   `@asteasolutions/zod-to-openapi`, and keep Express.
+
+**Choice:** Option 4.
+- `src/api/requests.ts` and `src/api/responses.ts` hold the schemas, and `src/api/openapi.ts`
+  registers all 15 operations (operationIds, tags, parameters, bodies, success and error responses,
+  checkout's `Location`/`Idempotent-Replayed` headers, `Retry-After` on 503).
+- The document is served at `GET /openapi.json`, with Swagger UI at `/docs`, and committed as
+  `docs/openapi.json` (`npm run openapi`).
+
+**Why:** One definition feeds three consumers. Request schemas validate input at runtime.
+Response schemas *are* the service return types (`z.infer`), so the compiler rejects drift. Both
+generate the spec. Four further guards keep the documentation honest:
+- *Error codes:* each operation lists its codes, and a helper groups them by the HTTP status each
+  code maps to, so a code can never be documented under the wrong status.
+  `Record<ErrorCode, …>` forces every code to have a description and an example.
+- *Runtime contract checks:* `src/api/contract.ts` checks every JSON response in the test suite
+  against its operation: documented status, strict schema match, and documented error code. All
+  existing tests became contract tests with no edits, and dedicated tests prove the checker
+  catches each kind of violation.
+- *Spec validity:* the document is validated against the official OpenAPI 3.1 JSON Schema
+  (`@seriousme/openapi-schema-validator`).
+- *Staleness:* a test fails if the committed `docs/openapi.json` is stale, or if any documented
+  operation isn't routed.
+
+**Consequences:**
+- Adding or changing an endpoint means updating its schemas and its registration, or tests fail.
+  That is the point.
+- Response objects are strict, so adding a response field is a deliberate spec change.
+- Two cross-field rules can't be expressed in JSON Schema and stay in prose: "at least one of
+  `priceCents`/`inventory`" (approximated with `minProperties: 1`), and replay semantics.
+- Contract checking runs only in tests. Production does not pay for response validation.
+- Swagger UI adds a runtime dependency. Its bundled analytics install script (`@scarf/scarf`) is
+  denied in `package.json`.
 
 ### Decision: Database constraints as a second line of defence
 
@@ -334,9 +383,13 @@ ran the suite 20 times consecutively with no failures.
   existing `orderId` on `CART_ALREADY_CHECKED_OUT`, progress counters on milestone errors, and
   `field` on validation errors.
 - Checkout validation has a fixed precedence (cart → empty → stock → coupon), documented in
-  `docs/API.md`, so errors are deterministic.
+  `docs/API.md` and the OpenAPI operation, so errors are deterministic.
+- In the OpenAPI document, `ErrorCode` is an enum generated from the same `ERROR_STATUS` table, and
+  every operation lists exactly the codes it can return, each with an example. The contract
+  checker fails any test whose response uses an undocumented code.
 
-The full catalogue is in [`docs/API.md`](./docs/API.md#error-format).
+The full catalogue is in [`docs/API.md`](./docs/API.md#error-format) and
+[`docs/openapi.json`](./docs/openapi.json).
 
 ## 7. Implemented vs deferred
 
@@ -348,9 +401,13 @@ The full catalogue is in [`docs/API.md`](./docs/API.md#error-format).
 - Atomic, idempotent checkout with an optional coupon. Order line snapshots.
 - Admin: coupon generation, coupon list, order list, product price/stock update, sales report.
 - Database constraints for every core invariant. Concurrency-safe migrations.
-- 72 tests: unit (money), schema constraints, per-feature HTTP tests, report reconciliation,
-  concurrency and retry (HTTP and multi-connection), and lock contention.
-- API reference (`docs/API.md`) and an executable walkthrough (`scripts/demo.sh`).
+- 85 tests: unit (money), schema constraints, per-feature HTTP tests, report reconciliation,
+  concurrency and retry (HTTP and multi-connection), lock contention, and OpenAPI (spec validity,
+  staleness, routing, and contract-checker behaviour). Every HTTP response in the suite is also
+  checked against the OpenAPI contract.
+- OpenAPI 3.1 specification generated from the Zod schemas: served at `/openapi.json` with
+  Swagger UI at `/docs`, and committed as `docs/openapi.json`.
+- API guide (`docs/API.md`) and an executable walkthrough (`scripts/demo.sh`).
 
 **Deliberately deferred**
 
@@ -364,7 +421,8 @@ The full catalogue is in [`docs/API.md`](./docs/API.md#error-format).
 | Coupon expiry, stacking, minimum order value | Not requested |
 | Generic `Idempotency-Key` for all POSTs | The cart covers checkout. A duplicate `POST /carts` only creates an empty cart |
 | Pagination for admin lists | Fine at exercise scale |
-| OpenAPI document | Markdown reference plus executable script instead |
+| Generated API clients / SDKs | The OpenAPI document makes this a tooling step (for example `openapi-typescript`) |
+| Response validation in production | Contract checks run in tests only. In production they'd cost latency for bugs the tests already catch |
 | Observability: structured logs, metrics, tracing; rate limiting | Production hardening |
 | Tax, shipping, multi-currency | Not in scope. `currency` is already in responses |
 
@@ -441,7 +499,7 @@ Where I corrected, rejected or redirected the AI's output:
 3. **Load and lock behaviour.** Run a short `autocannon` test of checkout under contention to
    measure lock wait times and the `SERVICE_BUSY` rate at the 5 s busy timeout, and decide whether
    the timeout or the transaction scope needs tuning.
-4. **OpenAPI.** Generate an OpenAPI 3.1 document from schema-validated routes, so the docs cannot
-   drift from the code.
+4. **Contract tests from the spec's examples.** Replay every documented example request against
+   a fresh app, so the examples themselves are verified, not just the schemas.
 5. **Postgres adapter spike.** Port the checkout transaction to PostgreSQL with
    `RETURNING`-based conditional updates, and run the same concurrency suite against it.
