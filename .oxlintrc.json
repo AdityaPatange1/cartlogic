@@ -19,8 +19,9 @@
         "contexts": [
           "TSInterfaceDeclaration",
           "TSTypeAliasDeclaration",
-          "TSPropertySignature",
-          "TSMethodSignature",
+          "TSInterfaceBody > TSPropertySignature",
+          "TSInterfaceBody > TSMethodSignature",
+          "TSTypeAliasDeclaration > TSTypeLiteral > TSPropertySignature",
           "PropertyDefinition",
           "ExportNamedDeclaration > VariableDeclaration",
           "ReturnStatement > ObjectExpression > Property[value.type=/^(ArrowFunctionExpression|FunctionExpression)$/]"

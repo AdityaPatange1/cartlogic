@@ -1,7 +1,17 @@
+/**
+ * Report repository: read-only aggregate SQL for the admin sales report.
+ */
 import type { DB } from '../index.ts';
 import type { CouponCounts, OrderTotals, ProductSales } from '../../models/index.ts';
 
-/** Read-only aggregate queries for reporting. Run them inside one read transaction for a consistent snapshot. */
+/**
+ * Create the report repository for a connection. Statements are prepared once, up front. Every
+ * query here is a SELECT. Run them inside one read unit of work (`store.read`) so they describe the
+ * same snapshot.
+ *
+ * @param db - Open, migrated connection.
+ * @returns Aggregate queries for the sales report.
+ */
 export function reportRepository(db: DB) {
   const productSales = db.prepare(
     `SELECT p.id AS productId, p.name AS name,
@@ -27,11 +37,29 @@ export function reportRepository(db: DB) {
   );
 
   return {
-    /** Every product with units sold and gross revenue from order line snapshots (zero if unsold). */
+    /**
+     * Units sold and gross revenue per product, summed from order line snapshots (the prices
+     * actually charged).
+     *
+     * @returns One row per catalogue product, ordered by id, with zeros for products never sold.
+     */
     productSales: (): ProductSales[] => productSales.all() as ProductSales[],
+
+    /**
+     * Store-wide order count and revenue sums.
+     *
+     * @returns Count, Σ subtotals (gross), Σ discounts and Σ totals (net), all zero when there are no orders.
+     */
     orderTotals: (): OrderTotals => orderTotals.get() as OrderTotals,
+
+    /**
+     * Coupon counts by derived status.
+     *
+     * @returns Generated, available (unredeemed) and redeemed counts.
+     */
     couponCounts: (): CouponCounts => couponCounts.get() as CouponCounts,
   };
 }
 
+/** The report repository's interface, as exposed on the DataStore. */
 export type ReportRepository = ReturnType<typeof reportRepository>;
