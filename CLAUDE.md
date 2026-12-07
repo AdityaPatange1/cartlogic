@@ -53,6 +53,7 @@ src/
   errors.ts         # ERROR_STATUS (code → HTTP status), AppError, invariant()
   money.ts          # integer-cent helpers, half-up percentDiscount
   validation.ts     # parseBody(schema, body): Zod issue → VALIDATION_ERROR contract
+  models/           # domain models, ONE per file, type-only, documented (see index.ts for the map)
   api/
     zod.ts          # the Zod instance with .openapi(); always import z from here
     requests.ts     # strict request body schemas (validate + document)
@@ -64,7 +65,6 @@ src/
     migrate.ts      # applies migrations/NNN_name.sql, one BEGIN IMMEDIATE tx each, race-safe
     tx.ts           # writeTransaction (BEGIN IMMEDIATE; SQLITE_BUSY → DatabaseBusyError), readTransaction
     errors.ts       # DatabaseBusyError (app maps it to 503 SERVICE_BUSY)
-    records.ts      # typed camelCase records returned by repositories
     store.ts        # DataStore = repositories + write/read units of work + ping
     repositories/   # ALL SQL: products, carts, orders, coupons, reports (statements prepared once)
   services/         # business rules only, no SQL: products, carts, checkout, orders, coupons, reports
@@ -88,7 +88,14 @@ handlers stay thin: parse and validate, call the service, respond.
 **Layering rules (enforced by `test/architecture.test.ts`):**
 - SQL, `prepare`/`exec`/`pragma` and `better-sqlite3` appear only under `src/db/`. A new query
   means a new repository method returning a record type, never SQL in a service.
-- Services import from `src/db/` only `import type { DataStore }` and record types.
+- Services import from `src/db/` only `import type { DataStore }`.
+- Domain models live in `src/models/`, one exported interface per file, type-only (no runtime
+  code, no imports from other layers). Import them with `import type`. A new concept gets a new
+  file with the same level of documentation: purpose, lifecycle, every field's meaning, units and
+  constraints, the invariants it takes part in, and where each is enforced. Update the field
+  docs whenever behaviour or constraints change.
+- Keep the three shapes separate: rows (repositories map them), models (`src/models`), and API
+  views (`src/api/responses.ts`, mapped by services). Don't return a model directly as a response.
 - Routes import from `src/db/` only the `DataStore` type.
 - `src/db/` never imports services, routes, `src/api`, `src/errors.ts` or the app. Repositories
   return `undefined` or `false` for "not found" or "didn't apply". The *service* turns that into an

@@ -145,6 +145,11 @@ Numeric values must be positive integers. The process refuses to start if they a
 │   ├── errors.ts           # Error codes → HTTP status, AppError, invariant()
 │   ├── money.ts            # Integer-cent arithmetic, half-up percentage discount
 │   ├── validation.ts       # parseBody(): Zod issue → VALIDATION_ERROR contract
+│   ├── models/             # Domain models, one per file, type-only, with detailed docs
+│   │   ├── product.ts, cart.ts (Cart + CartStatus), cart-line.ts
+│   │   ├── order.ts, order-item.ts, coupon.ts
+│   │   ├── product-sales.ts, order-totals.ts, coupon-counts.ts   # report read models
+│   │   └── index.ts        # Barrel + model map and shared conventions
 │   ├── api/
 │   │   ├── zod.ts          # Zod instance with .openapi() metadata support
 │   │   ├── requests.ts     # Strict request body schemas (validation + spec)
@@ -156,7 +161,6 @@ Numeric values must be positive integers. The process refuses to start if they a
 │   │   ├── migrate.ts      # Ordered, concurrency-safe SQL migration runner
 │   │   ├── tx.ts           # writeTransaction (BEGIN IMMEDIATE, busy → DatabaseBusyError), readTransaction
 │   │   ├── errors.ts       # DatabaseBusyError (driver-level; mapped to 503 by the HTTP layer)
-│   │   ├── records.ts      # Typed camelCase domain records returned by repositories
 │   │   ├── store.ts        # DataStore: repositories + write/read units of work (the services' only view of persistence)
 │   │   └── repositories/   # ALL SQL lives here: products, carts, orders, coupons, reports
 │   ├── services/           # Business rules only (no SQL); each takes a DataStore and decides what is atomic
@@ -210,14 +214,17 @@ HTTP ─▶ routes (src/routes)        parse & validate (Zod) → call service �
         DataStore (src/db/store.ts) repositories + transaction boundaries
           │
           ▼
-        repositories (src/db/repositories)  all SQL, typed records, conditional writes
+        repositories (src/db/repositories)  all SQL, rows → models, conditional writes
           │
           ▼
         better-sqlite3 ─▶ SQLite (WAL)   constraints as the last line of defence
 ```
 
-Services contain no SQL and never see the driver. They depend only on the `DataStore` interface
-and record types. `test/architecture.test.ts` enforces this. See `DECISIONS.md`
+Services contain no SQL and never see the driver. They depend only on the `DataStore` interface.
+Both layers speak the domain models in `src/models/`, which are type-only and one per file, with
+each documenting its lifecycle, fields and invariants. Services map models to API views. The
+three shapes are kept separate on purpose: rows (`src/db`), models (`src/models`) and views
+(`src/api/responses.ts`). `test/architecture.test.ts` enforces these rules. See `DECISIONS.md`
 ("Layered architecture with a repository-based data store").
 
 The app factory (`src/app.ts`) is kept separate from the listener (`src/server.ts`), so tests can

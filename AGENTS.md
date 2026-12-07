@@ -33,6 +33,8 @@ See `.env.example`.
 - `src/config.ts`: typed env parsing.
 - `src/db/`: the database layer: `openDatabase()`, the race-safe migration runner, transactions, and
   `repositories/` (**all SQL lives here**), exposed to services through the `DataStore` interface (`store.ts`).
+- `src/models/`: domain models, one per file, type-only, each documenting lifecycle, fields and
+  invariants. Repositories return them, services use them and map them to API views.
 - `src/services/`: business rules only (products, carts, checkout, orders, coupons, reports). **No SQL.**
   Services take a `DataStore` and wrap atomic work in `store.write(() => …)`. Thin routers live in `src/routes/`.
 - `src/errors.ts`: error codes → HTTP status. `src/money.ts`: integer-cent math. `src/validation.ts`: `parseBody` (Zod → VALIDATION_ERROR).
@@ -52,8 +54,9 @@ be rewarded.
 ## Rules
 
 1. **Layering:** routes → services → `DataStore` → repositories → driver. No SQL outside `src/db/`.
-   Services import only `DataStore` and record *types* from `src/db/`, and `src/db/` imports
-   nothing from the layers above it. `test/architecture.test.ts` enforces this.
+   Services import only the `DataStore` *type* from `src/db/`, and `src/db/` imports nothing from
+   the layers above it. Models (`src/models/`) are one interface per file, type-only, and imported
+   with `import type`. `test/architecture.test.ts` enforces this.
 2. **TypeScript, strict.** Import relative modules with `.ts` extensions, use `import type` for
    types, and use only erasable syntax (no `enum`, `namespace` or parameter properties). No `any`.
 3. **Money is integer minor units (cents).** No floating-point arithmetic on money.
