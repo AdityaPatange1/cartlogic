@@ -1,11 +1,11 @@
 import type { DB } from '../index.ts';
-import type { OrderItemRecord, OrderRecord } from '../records.ts';
+import type { OrderItem, Order } from '../../models/index.ts';
 
 const COLUMNS = `id, order_number AS orderNumber, cart_id AS cartId, subtotal_cents AS subtotalCents,
   discount_cents AS discountCents, total_cents AS totalCents, coupon_code AS couponCode,
   discount_percent AS discountPercent, created_at AS createdAt`;
 
-type OrderHeader = Omit<OrderRecord, 'items'>;
+type OrderHeader = Omit<Order, 'items'>;
 
 export function orderRepository(db: DB) {
   const findById = db.prepare(`SELECT ${COLUMNS} FROM orders WHERE id = ?`);
@@ -27,16 +27,16 @@ export function orderRepository(db: DB) {
      VALUES (@orderId, @productId, @productName, @unitPriceCents, @quantity, @lineTotalCents)`,
   );
 
-  const withItems = (header: OrderHeader | undefined): OrderRecord | undefined =>
-    header && { ...header, items: items.all(header.id) as OrderItemRecord[] };
+  const withItems = (header: OrderHeader | undefined): Order | undefined =>
+    header && { ...header, items: items.all(header.id) as OrderItem[] };
 
   return {
-    findById: (id: string): OrderRecord | undefined => withItems(findById.get(id) as OrderHeader | undefined),
+    findById: (id: string): Order | undefined => withItems(findById.get(id) as OrderHeader | undefined),
 
-    findByCartId: (cartId: string): OrderRecord | undefined =>
+    findByCartId: (cartId: string): Order | undefined =>
       withItems(findByCartId.get(cartId) as OrderHeader | undefined),
 
-    list: (): OrderRecord[] => (list.all() as OrderHeader[]).map((h) => ({ ...h, items: items.all(h.id) as OrderItemRecord[] })),
+    list: (): Order[] => (list.all() as OrderHeader[]).map((h) => ({ ...h, items: items.all(h.id) as OrderItem[] })),
 
     count: (): number => count.get() as number,
 
@@ -44,7 +44,7 @@ export function orderRepository(db: DB) {
     nextOrderNumber: (): number => nextOrderNumber.get() as number,
 
     /** Insert an order and its line snapshot. Call inside a write transaction. */
-    insert(order: OrderRecord): void {
+    insert(order: Order): void {
       const { items: lines, ...header } = order;
       insertOrder.run(header);
       for (const line of lines) insertItem.run({ orderId: order.id, ...line });

@@ -1,5 +1,5 @@
 import type { DB } from '../index.ts';
-import type { CouponRecord } from '../records.ts';
+import type { Coupon } from '../../models/index.ts';
 
 const COLUMNS = `code, milestone, discount_percent AS discountPercent, created_at AS createdAt,
   redeemed_order_id AS redeemedOrderId, redeemed_at AS redeemedAt`;
@@ -17,15 +17,16 @@ export function couponRepository(db: DB) {
 
   return {
     /** Exact (already normalised) code lookup. */
-    findByCode: (code: string): CouponRecord | undefined => findByCode.get(code) as CouponRecord | undefined,
+    findByCode: (code: string): Coupon | undefined => findByCode.get(code) as Coupon | undefined,
 
-    list: (): CouponRecord[] => list.all() as CouponRecord[],
+    list: (): Coupon[] => list.all() as Coupon[],
 
     /** Code of the earliest coupon issued for `milestone` or any later milestone, if any. */
     firstCodeAtOrAfterMilestone: (milestone: number): string | undefined =>
       firstAtOrAfter.get(milestone) as string | undefined,
 
-    insert(coupon: { code: string; milestone: number; discountPercent: number; createdAt: string }): void {
+    /** Insert a newly generated (therefore unredeemed) coupon. Redemption fields start null. */
+    insert(coupon: Pick<Coupon, 'code' | 'milestone' | 'discountPercent' | 'createdAt'>): void {
       insert.run(coupon);
     },
 

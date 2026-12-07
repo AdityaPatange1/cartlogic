@@ -1,5 +1,5 @@
 import type { DB } from '../index.ts';
-import type { CouponCountsRecord, OrderTotalsRecord, ProductSalesRecord } from '../records.ts';
+import type { CouponCounts, OrderTotals, ProductSales } from '../../models/index.ts';
 
 /** Read-only aggregate queries for reporting. Run them inside one read transaction for a consistent snapshot. */
 export function reportRepository(db: DB) {
@@ -28,9 +28,9 @@ export function reportRepository(db: DB) {
 
   return {
     /** Every product with units sold and gross revenue from order line snapshots (zero if unsold). */
-    productSales: (): ProductSalesRecord[] => productSales.all() as ProductSalesRecord[],
-    orderTotals: (): OrderTotalsRecord => orderTotals.get() as OrderTotalsRecord,
-    couponCounts: (): CouponCountsRecord => couponCounts.get() as CouponCountsRecord,
+    productSales: (): ProductSales[] => productSales.all() as ProductSales[],
+    orderTotals: (): OrderTotals => orderTotals.get() as OrderTotals,
+    couponCounts: (): CouponCounts => couponCounts.get() as CouponCounts,
   };
 }
 

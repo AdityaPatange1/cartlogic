@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto';
 import type { CouponView, RewardsStatus } from '../api/responses.ts';
 import type { CouponConfig } from '../config.ts';
-import type { CouponRecord } from '../db/records.ts';
+import type { Coupon } from '../models/index.ts';
 import type { DataStore } from '../db/store.ts';
 import { AppError } from '../errors.ts';
 
@@ -21,7 +21,7 @@ function generateCode(discountPercent: number): string {
   return `SAVE${discountPercent}-${suffix}`;
 }
 
-export function toCouponView(coupon: CouponRecord): CouponView {
+export function toCouponView(coupon: Coupon): CouponView {
   return {
     code: coupon.code,
     milestone: coupon.milestone,
@@ -82,7 +82,7 @@ export function generateCoupon(store: DataStore, config: CouponConfig): CouponVi
       });
     }
 
-    const coupon: CouponRecord = {
+    const coupon: Coupon = {
       code: generateCode(config.discountPercent),
       milestone: status.latestMilestone,
       discountPercent: config.discountPercent,

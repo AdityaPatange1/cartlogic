@@ -1,5 +1,5 @@
 import type { OrderView } from '../api/responses.ts';
-import type { OrderRecord } from '../db/records.ts';
+import type { Order } from '../models/index.ts';
 import type { DataStore } from '../db/store.ts';
 import { AppError } from '../errors.ts';
 import { CURRENCY } from '../money.ts';
@@ -7,7 +7,7 @@ import { CURRENCY } from '../money.ts';
 export type { OrderView };
 
 /** Build the API view purely from the order's own snapshot, never from current product data. */
-export function toOrderView(order: OrderRecord): OrderView {
+export function toOrderView(order: Order): OrderView {
   return {
     id: order.id,
     orderNumber: order.orderNumber,

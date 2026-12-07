@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, type DB } from '../src/db/index.ts';
-import type { OrderRecord } from '../src/db/records.ts';
+import type { Order } from '../src/models/index.ts';
 import { createDataStore, type DataStore } from '../src/db/store.ts';
 
 /**
- * The data-access layer in isolation: mapping between rows and records, and the conditional writes
+ * The data-access layer in isolation: mapping between rows and models, and the conditional writes
  * the services rely on for race-free stock and coupon handling.
  */
 describe('data store repositories', () => {
@@ -18,7 +18,7 @@ describe('data store repositories', () => {
   });
   afterEach(() => db.close());
 
-  const order = (overrides: Partial<OrderRecord> = {}): OrderRecord => ({
+  const order = (overrides: Partial<Order> = {}): Order => ({
     id: 'o1',
     orderNumber: 1,
     cartId: 'c1',
@@ -32,7 +32,7 @@ describe('data store repositories', () => {
     ...overrides,
   });
 
-  it('maps rows to camelCase records', () => {
+  it('maps rows to camelCase models', () => {
     expect(store.products.findById('limited-edition-print')).toEqual({
       id: 'limited-edition-print',
       name: 'Limited Edition Art Print',

@@ -1,18 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import type { CartView } from '../api/responses.ts';
-import type { CartRecord } from '../db/records.ts';
+import type { Cart } from '../models/index.ts';
 import type { DataStore } from '../db/store.ts';
 import { AppError } from '../errors.ts';
 import { CURRENCY, lineTotal, sumCents } from '../money.ts';
 import { requireProduct } from './products.ts';
 
-export function requireCart(store: DataStore, cartId: string): CartRecord {
+export function requireCart(store: DataStore, cartId: string): Cart {
   const cart = store.carts.findById(cartId);
   if (!cart) throw new AppError('CART_NOT_FOUND', `Cart ${cartId} does not exist`, { cartId });
   return cart;
 }
 
-function buildView(store: DataStore, cart: CartRecord): CartView {
+function buildView(store: DataStore, cart: Cart): CartView {
   const items = store.carts.lines(cart.id).map((l) => ({
     productId: l.productId,
     name: l.name,
@@ -35,7 +35,7 @@ function buildView(store: DataStore, cart: CartRecord): CartView {
   };
 }
 
-function requireOpenCart(store: DataStore, cartId: string): CartRecord {
+function requireOpenCart(store: DataStore, cartId: string): Cart {
   const cart = requireCart(store, cartId);
   if (cart.status !== 'open') {
     throw new AppError('CART_ALREADY_CHECKED_OUT', 'Cart has already been checked out and can no longer change', {
@@ -60,7 +60,7 @@ function assertStockCovers(productId: string, requested: number, available: numb
 
 export function createCart(store: DataStore): CartView {
   const now = new Date().toISOString();
-  const cart: CartRecord = { id: randomUUID(), status: 'open', createdAt: now, updatedAt: now };
+  const cart: Cart = { id: randomUUID(), status: 'open', createdAt: now, updatedAt: now };
   store.carts.insert(cart);
   return buildView(store, cart);
 }

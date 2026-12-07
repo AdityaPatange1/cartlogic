@@ -1,15 +1,15 @@
 import type { ProductView } from '../api/responses.ts';
-import type { ProductRecord } from '../db/records.ts';
+import type { Product } from '../models/index.ts';
 import type { DataStore } from '../db/store.ts';
 import { AppError } from '../errors.ts';
 
 export type { ProductView };
 
-function toProductView(p: ProductRecord): ProductView {
+function toProductView(p: Product): ProductView {
   return { id: p.id, name: p.name, priceCents: p.priceCents, inventory: p.inventory };
 }
 
-export function requireProduct(store: DataStore, productId: string): ProductRecord {
+export function requireProduct(store: DataStore, productId: string): Product {
   const product = store.products.findById(productId);
   if (!product) throw new AppError('PRODUCT_NOT_FOUND', `Product ${productId} does not exist`, { productId });
   return product;

@@ -1,5 +1,5 @@
 import type { DB } from '../index.ts';
-import type { ProductRecord } from '../records.ts';
+import type { Product } from '../../models/index.ts';
 
 const COLUMNS = 'id, name, price_cents AS priceCents, inventory';
 
@@ -18,9 +18,9 @@ export function productRepository(db: DB) {
   );
 
   return {
-    list: (): ProductRecord[] => list.all() as ProductRecord[],
+    list: (): Product[] => list.all() as Product[],
 
-    findById: (id: string): ProductRecord | undefined => findById.get(id) as ProductRecord | undefined,
+    findById: (id: string): Product | undefined => findById.get(id) as Product | undefined,
 
     /** Set the price and/or absolute inventory; omitted fields are unchanged. */
     update(id: string, changes: { priceCents?: number | undefined; inventory?: number | undefined }, now: string): void {

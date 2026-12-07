@@ -1,5 +1,5 @@
 import type { DB } from '../index.ts';
-import type { CartLineRecord, CartRecord } from '../records.ts';
+import type { CartLine, Cart } from '../../models/index.ts';
 
 const COLUMNS = 'id, status, created_at AS createdAt, updated_at AS updatedAt';
 
@@ -25,14 +25,14 @@ export function cartRepository(db: DB) {
   const markCheckedOut = db.prepare(`UPDATE carts SET status = 'checked_out', updated_at = ? WHERE id = ? AND status = 'open'`);
 
   return {
-    insert(cart: CartRecord): void {
+    insert(cart: Cart): void {
       insert.run(cart);
     },
 
-    findById: (id: string): CartRecord | undefined => findById.get(id) as CartRecord | undefined,
+    findById: (id: string): Cart | undefined => findById.get(id) as Cart | undefined,
 
     /** Cart lines with each product's current name, price and stock, in the order they were added. */
-    lines: (cartId: string): CartLineRecord[] => lines.all(cartId) as CartLineRecord[],
+    lines: (cartId: string): CartLine[] => lines.all(cartId) as CartLine[],
 
     itemQuantity: (cartId: string, productId: string): number | undefined =>
       itemQuantity.get(cartId, productId) as number | undefined,

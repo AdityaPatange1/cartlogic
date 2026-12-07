@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { OrderRecord } from '../db/records.ts';
+import type { Order } from '../models/index.ts';
 import type { DataStore } from '../db/store.ts';
 import { AppError, invariant } from '../errors.ts';
 import { lineTotal, percentDiscount, sumCents } from '../money.ts';
@@ -90,7 +90,7 @@ export function checkout(store: DataStore, cartId: string, request: CheckoutRequ
     invariant(totalCents >= 0 && discountCents <= subtotalCents, 'discount exceeds subtotal');
 
     const now = new Date().toISOString();
-    const order: OrderRecord = {
+    const order: Order = {
       id: randomUUID(),
       orderNumber: store.orders.nextOrderNumber(),
       cartId,
