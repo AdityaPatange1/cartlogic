@@ -1,6 +1,9 @@
 import type { DB } from '../db/index.ts';
 import { AppError } from '../errors.ts';
 import { CURRENCY } from '../money.ts';
+import type { OrderView } from '../api/responses.ts';
+
+export type { OrderView };
 
 export interface OrderRow {
   id: string;
@@ -20,26 +23,6 @@ interface OrderItemRow {
   unit_price_cents: number;
   quantity: number;
   line_total_cents: number;
-}
-
-export interface OrderView {
-  id: string;
-  orderNumber: number;
-  cartId: string;
-  status: 'placed';
-  currency: string;
-  items: {
-    productId: string;
-    productName: string;
-    unitPriceCents: number;
-    quantity: number;
-    lineTotalCents: number;
-  }[];
-  subtotalCents: number;
-  discount: { couponCode: string; percent: number; amountCents: number } | null;
-  discountCents: number;
-  totalCents: number;
-  createdAt: string;
 }
 
 const ORDER_COLUMNS =

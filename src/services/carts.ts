@@ -4,6 +4,7 @@ import type { DB } from '../db/index.ts';
 import { AppError } from '../errors.ts';
 import { CURRENCY, lineTotal, sumCents } from '../money.ts';
 import { requireProductRow } from './products.ts';
+import type { CartView } from '../api/responses.ts';
 
 export type CartStatus = 'open' | 'checked_out';
 
@@ -21,27 +22,6 @@ export interface CartLineRow {
   price_cents: number;
   inventory: number;
   quantity: number;
-}
-
-export interface CartView {
-  id: string;
-  status: CartStatus;
-  orderId: string | null;
-  currency: string;
-  items: {
-    productId: string;
-    name: string;
-    unitPriceCents: number;
-    quantity: number;
-    lineTotalCents: number;
-    availableInventory: number;
-    /** false when current stock can no longer cover this line; checkout would be rejected. */
-    inStock: boolean;
-  }[];
-  itemCount: number;
-  subtotalCents: number;
-  createdAt: string;
-  updatedAt: string;
 }
 
 export function findCartRow(db: DB, cartId: string): CartRow | undefined {

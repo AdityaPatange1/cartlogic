@@ -3,6 +3,9 @@ import type { CouponConfig } from '../config.ts';
 import { writeTransaction } from '../db/tx.ts';
 import type { DB } from '../db/index.ts';
 import { AppError, invariant } from '../errors.ts';
+import type { CouponView, RewardsStatus } from '../api/responses.ts';
+
+export type { CouponView, RewardsStatus };
 
 export interface CouponRow {
   code: string;
@@ -11,28 +14,6 @@ export interface CouponRow {
   created_at: string;
   redeemed_order_id: string | null;
   redeemed_at: string | null;
-}
-
-export interface CouponView {
-  code: string;
-  milestone: number;
-  discountPercent: number;
-  status: 'available' | 'redeemed';
-  createdAt: string;
-  redeemedOrderId: string | null;
-  redeemedAt: string | null;
-}
-
-export interface RewardsStatus {
-  nthOrder: number;
-  discountPercent: number;
-  ordersPlaced: number;
-  /** Highest milestone (a multiple of n) reached so far, or 0 when none has been reached. */
-  latestMilestone: number;
-  latestMilestoneRewarded: boolean;
-  /** true when POST /admin/coupons would generate a coupon right now. */
-  eligibleForGeneration: boolean;
-  ordersUntilNextMilestone: number;
 }
 
 const COUPON_COLUMNS = 'code, milestone, discount_percent, created_at, redeemed_order_id, redeemed_at';

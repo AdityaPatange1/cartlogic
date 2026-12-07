@@ -3,17 +3,8 @@ import { readTransaction } from '../db/tx.ts';
 import type { DB } from '../db/index.ts';
 import { invariant } from '../errors.ts';
 import { CURRENCY } from '../money.ts';
-import { rewardsStatus, type RewardsStatus } from './coupons.ts';
-
-export interface SalesReport {
-  generatedAt: string;
-  currency: string;
-  totalOrders: number;
-  products: { productId: string; name: string; quantitySold: number; grossRevenueCents: number }[];
-  revenue: { grossCents: number; discountCents: number; netCents: number };
-  coupons: { generated: number; available: number; redeemed: number };
-  rewards: RewardsStatus;
-}
+import { rewardsStatus } from './coupons.ts';
+import type { SalesReport } from '../api/responses.ts';
 
 /**
  * Admin sales summary. It is computed only from persisted orders, order line snapshots and coupons,

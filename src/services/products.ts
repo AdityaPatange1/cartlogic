@@ -1,18 +1,14 @@
 import { writeTransaction } from '../db/tx.ts';
 import type { DB } from '../db/index.ts';
 import { AppError } from '../errors.ts';
+import type { Product } from '../api/responses.ts';
+
+export type { Product };
 
 export interface ProductRow {
   id: string;
   name: string;
   price_cents: number;
-  inventory: number;
-}
-
-export interface Product {
-  id: string;
-  name: string;
-  priceCents: number;
   inventory: number;
 }
 
