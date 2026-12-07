@@ -1,10 +1,6 @@
 /**
- * Order service: read access to placed orders.
- *
- * Orders are created only by the checkout service and are immutable afterwards. This module turns
- * the stored {@link Order} snapshot into its API view. It never consults current product data, so an
- * order always shows exactly what was bought and charged, even after products are renamed or
- * repriced (invariant I8).
+ * Read access to placed orders. Orders are built only from their own snapshot,
+ * so they never change when products do.
  */
 import type { OrderView } from '../api/responses.ts';
 import type { Order } from '../models/index.ts';
@@ -15,13 +11,10 @@ import { CURRENCY } from '../money.ts';
 export type { OrderView };
 
 /**
- * Map an {@link Order} to its API representation, using only the order's own snapshot.
+ * Map an order to its API shape. `discount` is null when no coupon was used.
  *
- * `discount` is `null` when no coupon was used. Otherwise it repeats the coupon code, the percentage
- * applied and the discount amount, so a client can explain the total without other lookups.
- *
- * @param order - The order, including its line items.
- * @returns The `Order` response body as documented in the OpenAPI spec.
+ * @param order - The order, with its items.
+ * @returns The API view.
  */
 export function toOrderView(order: Order): OrderView {
   return {
@@ -51,10 +44,10 @@ export function toOrderView(order: Order): OrderView {
 /**
  * Get one order (`GET /orders/:orderId`).
  *
- * @param store - Data store to read from.
- * @param orderId - Order id (UUID).
- * @returns The order snapshot.
- * @throws AppError `ORDER_NOT_FOUND` (404) when no order has this id.
+ * @param store - Data store.
+ * @param orderId - Order UUID.
+ * @returns The order.
+ * @throws AppError ORDER_NOT_FOUND (404).
  */
 export function getOrder(store: DataStore, orderId: string): OrderView {
   const order = store.orders.findById(orderId);
@@ -63,11 +56,10 @@ export function getOrder(store: DataStore, orderId: string): OrderView {
 }
 
 /**
- * Admin: list every placed order (`GET /admin/orders`), oldest first. Unpaginated, which is
- * deliberate at exercise scale. This is the listing the sales report reconciles against.
+ * List all orders, oldest first (`GET /admin/orders`).
  *
- * @param store - Data store to read from.
- * @returns All orders ordered by `orderNumber`.
+ * @param store - Data store.
+ * @returns Every order.
  */
 export function listOrders(store: DataStore): OrderView[] {
   return store.orders.list().map(toOrderView);
