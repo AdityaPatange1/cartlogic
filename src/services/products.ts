@@ -1,11 +1,11 @@
-import type { Product } from '../api/responses.ts';
+import type { ProductView } from '../api/responses.ts';
 import type { ProductRecord } from '../db/records.ts';
 import type { DataStore } from '../db/store.ts';
 import { AppError } from '../errors.ts';
 
-export type { Product };
+export type { ProductView };
 
-function toProduct(p: ProductRecord): Product {
+function toProductView(p: ProductRecord): ProductView {
   return { id: p.id, name: p.name, priceCents: p.priceCents, inventory: p.inventory };
 }
 
@@ -15,12 +15,12 @@ export function requireProduct(store: DataStore, productId: string): ProductReco
   return product;
 }
 
-export function listProducts(store: DataStore): Product[] {
-  return store.products.list().map(toProduct);
+export function listProducts(store: DataStore): ProductView[] {
+  return store.products.list().map(toProductView);
 }
 
-export function getProduct(store: DataStore, productId: string): Product {
-  return toProduct(requireProduct(store, productId));
+export function getProduct(store: DataStore, productId: string): ProductView {
+  return toProductView(requireProduct(store, productId));
 }
 
 export interface ProductUpdate {
@@ -33,10 +33,10 @@ export interface ProductUpdate {
  * unaffected because they snapshot prices. Open carts pick up the new price, which is what
  * checkout will charge.
  */
-export function updateProduct(store: DataStore, productId: string, update: ProductUpdate): Product {
+export function updateProduct(store: DataStore, productId: string, update: ProductUpdate): ProductView {
   return store.write(() => {
     requireProduct(store, productId);
     store.products.update(productId, update, new Date().toISOString());
-    return toProduct(requireProduct(store, productId));
+    return toProductView(requireProduct(store, productId));
   });
 }

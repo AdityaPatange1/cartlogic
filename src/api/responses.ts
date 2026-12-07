@@ -196,7 +196,7 @@ export const HealthSchema = z
   .strictObject({ status: z.literal('ok'), database: z.literal('ok') })
   .openapi('Health');
 
-export type Product = z.infer<typeof ProductSchema>;
+export type ProductView = z.infer<typeof ProductSchema>;
 export type CartView = z.infer<typeof CartSchema>;
 export type OrderView = z.infer<typeof OrderSchema>;
 export type CouponView = z.infer<typeof CouponSchema>;
