@@ -4,7 +4,7 @@ This document explains how cartlogic keeps its promises when requests are retrie
 compete: what must always be true, where each rule is enforced, which ambiguities I resolved and
 how, and what I deliberately left out.
 
-**Approximate time spent:** _TODO: 4 hours.
+**Approximate time spent:** : 4 hours.
 
 Contents
 
