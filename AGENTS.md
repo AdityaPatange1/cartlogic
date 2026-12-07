@@ -17,11 +17,12 @@ npm install
 npm run dev            # hot-reloading dev server running src/*.ts directly, http://localhost:3000
 npm run typecheck      # tsc --noEmit
 npm run lint           # JSDoc lint: every element documented, @param names match
+npm run format         # Prettier, default config (run before committing)
 npm run openapi        # regenerate docs/openapi.json (tests fail if it is stale)
 npm run build          # compile src/ → dist/
 npm start              # run dist/server.js
 npm test               # vitest run
-npm run check          # typecheck + lint + build + test (must pass before every commit)
+npm run check          # typecheck + lint + format:check + build + test (must pass before every commit)
 ```
 
 Use Node.js 26 LTS (`nvm use` reads `.nvmrc`). Config is read from env vars (`PORT`, `DATABASE_PATH`, `COUPON_NTH_ORDER`, `COUPON_DISCOUNT_PERCENT`).

@@ -64,6 +64,7 @@ drives competing checkouts from worker threads, each with its own connection.
 | API contract   | Zod 4 + `@asteasolutions/zod-to-openapi` | One schema per body validates requests, types responses and generates the OpenAPI 3.1 spec                                           |
 | API docs UI    | `swagger-ui-express`                     | Interactive documentation at `/docs`                                                                                                 |
 | Code docs lint | `oxlint` + `eslint-plugin-jsdoc`         | Every function, method, interface, member and exported constant needs JSDoc with matching `@param`/`@returns`                        |
+| Formatting     | Prettier (default config)                | One style everywhere, no style debates; `format:check` is part of `npm run check`                                                    |
 | Tests          | Vitest + Supertest                       | Fast ESM-native runner. HTTP-level assertions without opening a port                                                                 |
 
 ## Prerequisites
@@ -130,11 +131,13 @@ Numeric values must be positive integers. The process refuses to start if they a
 | `npm start`             | Start the compiled server (`dist/server.js`). Run `npm run build` first          |
 | `npm run typecheck`     | Type-check sources and tests without emitting                                    |
 | `npm run lint`          | JSDoc lint (oxlint + eslint-plugin-jsdoc) over `src`, `scripts` and test helpers |
+| `npm run format`        | Format the whole repository with Prettier                                        |
+| `npm run format:check`  | Fail if any file isn't Prettier-formatted                                        |
 | `npm run openapi`       | Regenerate `docs/openapi.json` from the schemas. Tests fail if it is stale       |
 | `npm test`              | Run the full test suite once                                                     |
 | `npm run test:watch`    | Run Vitest in watch mode                                                         |
 | `npm run test:coverage` | Run tests with a V8 coverage report (`coverage/`)                                |
-| `npm run check`         | Typecheck, lint, build and test, the full pre-push gate                          |
+| `npm run check`         | Typecheck, lint, format check, build and test, the full pre-push gate            |
 
 ## Project structure
 
@@ -372,7 +375,10 @@ listed with reasons in [`DECISIONS.md` §7](./DECISIONS.md#7-implemented-vs-defe
 
 - Work on `main` in small, focused commits using
   [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `test:`, `docs:`, `chore:`).
-- Run `npm run check` (typecheck + JSDoc lint + build + tests) before committing.
+- Run `npm run format`, then `npm run check` (typecheck + JSDoc lint + format check + build +
+  tests) before committing. Formatting is Prettier's defaults; don't hand-format.
+- Reformat-only commits are listed in `.git-blame-ignore-revs`. Run
+  `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so `git blame` skips them.
 - Document every new function, method, interface, member and exported constant with JSDoc:
   a summary, `@param name - …` for each parameter, `@returns`, and `@throws` for each error,
   including `AppError` codes with their status. No types in JSDoc, since TypeScript provides them.

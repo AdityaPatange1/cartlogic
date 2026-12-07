@@ -803,6 +803,8 @@ The full catalogue is in [`docs/API.md`](./docs/API.md#error-format) and
 - Domain models in `src/models/`, one per file, each documenting its lifecycle, fields and
   invariants. They are type-only, which the architecture test also enforces.
 - JSDoc on every element of `src/`, `scripts/` and the test helpers, enforced by `npm run lint`.
+- Repository-wide formatting with Prettier's default config, enforced by `npm run format:check`
+  in `npm run check`.
 - 118 tests: unit (money), schema constraints, repositories, per-feature HTTP tests, report
   reconciliation, concurrency and retry (HTTP and multi-connection), lock contention, OpenAPI
   (spec validity, staleness, routing, and contract-checker behaviour), and architecture rules.

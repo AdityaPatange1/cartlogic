@@ -25,13 +25,14 @@ npm install            # install deps (builds better-sqlite3 natively)
 npm run dev            # run src/*.ts directly with hot reload (node --watch + native type stripping)
 npm run typecheck      # tsc --noEmit over src, test and vitest config
 npm run lint           # JSDoc lint: every element documented, @param names match
+npm run format         # Prettier, default config (run before committing)
 npm run openapi        # regenerate docs/openapi.json (tests fail if it is stale)
 npm run build          # tsc -p tsconfig.build.json → dist/
 npm start              # run compiled dist/server.js
 npm test               # run the test suite once
 npm run test:watch     # vitest in watch mode
 npm run test:coverage  # coverage report (v8)
-npm run check          # typecheck + lint + build + test (run before committing or pushing)
+npm run check          # typecheck + lint + format:check + build + test (run before committing or pushing)
 ```
 
 Configuration comes from environment variables. See `.env.example`. A local `.env` is loaded
@@ -240,7 +241,10 @@ Every change should keep these true. Tests should try to break them.
   checkouts concurrently with `Promise.all` for a product with limited stock, retry a checkout with
   the same cart, or race two checkouts that use the same coupon. Then assert the
   invariants (stock, order count, coupon redemptions), not only status codes.
-- Run `npm run check` before every commit. Do not commit with type errors, lint errors, a failing build or failing tests.
+- Run `npm run format` and then `npm run check` before every commit. Do not commit with type errors,
+  lint errors, unformatted files, a failing build or failing tests.
+- Formatting is Prettier with its default config (`.prettierrc` is `{}`). Don't hand-format or add
+  style options. If a commit only reformats, add its hash to `.git-blame-ignore-revs`.
 
 ## Deliverables checklist
 
