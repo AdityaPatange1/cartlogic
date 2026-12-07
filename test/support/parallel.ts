@@ -1,11 +1,24 @@
+/**
+ * Runs tasks in worker threads that each hold their own SQLite connection, simulating separate
+ * application instances racing against one database file.
+ */
 import { Worker } from 'node:worker_threads';
 import type { WorkerResult, WorkerTask } from './worker.ts';
 
+/** Entry file every worker runs. */
 const WORKER_URL = new URL('./worker.ts', import.meta.url);
 
 /**
  * Run each task in its own worker thread with its own database connection, releasing them all at
- * the same instant. Resolves with every worker's result, in task order.
+ * the same instant from a `SharedArrayBuffer` barrier to maximise contention.
+ *
+ * @example
+ * const results = await runInParallel(dbPath, carts.map((cartId) => ({ action: 'checkout', cartId })));
+ *
+ * @param dbPath - Path of the shared database file. It must already be migrated and seeded.
+ * @param tasks - One task per worker.
+ * @returns Every worker's result, in task order.
+ * @throws Error When a worker crashes or exits abnormally (business errors are reported as results, not thrown).
  */
 export async function runInParallel(dbPath: string, tasks: WorkerTask[]): Promise<WorkerResult[]> {
   const barrier = new SharedArrayBuffer(8);

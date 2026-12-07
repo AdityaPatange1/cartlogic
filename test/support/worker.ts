@@ -12,11 +12,16 @@ import { AppError } from '../../src/errors.ts';
 import { checkout } from '../../src/services/checkout.ts';
 import { generateCoupon } from '../../src/services/coupons.ts';
 
+/**
+ * A unit of work for one worker: open the database, check out a cart, or generate a coupon.
+ * Each variant carries what that action needs.
+ */
 export type WorkerTask =
   | { action: 'open' }
   | { action: 'checkout'; cartId: string; couponCode?: string }
   | { action: 'generateCoupon'; nthOrder: number; discountPercent: number };
 
+/** What a worker reports back: the action's value, or the error code it failed with. */
 export type WorkerResult = { ok: true; value: unknown } | { ok: false; code: string };
 
 const { dbPath, task, barrier } = workerData as { dbPath: string; task: WorkerTask; barrier: SharedArrayBuffer };
