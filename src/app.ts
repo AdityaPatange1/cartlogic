@@ -5,6 +5,7 @@ import { openApiDocument } from './api/openapi.ts';
 import type { Config } from './config.ts';
 import { DatabaseBusyError } from './db/errors.ts';
 import type { DB } from './db/index.ts';
+import { createDataStore } from './db/store.ts';
 import { AppError } from './errors.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { cartRoutes } from './routes/carts.ts';
@@ -27,6 +28,7 @@ export function createApp({ db, config, validateResponses: checkContract = false
   const app = express();
   app.disable('x-powered-by');
   if (checkContract) app.use(validateResponses());
+  const store = createDataStore(db);
   app.use(express.json({ limit: '100kb' }));
 
   app.get('/', (_req, res) => {
@@ -34,7 +36,7 @@ export function createApp({ db, config, validateResponses: checkContract = false
   });
 
   app.get('/health', (_req, res) => {
-    db.prepare('SELECT 1').get();
+    store.ping();
     res.json({ status: 'ok', database: 'ok' });
   });
 
@@ -44,10 +46,10 @@ export function createApp({ db, config, validateResponses: checkContract = false
   });
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(spec, { customSiteTitle: 'cartlogic API' }));
 
-  app.use('/products', productRoutes(db));
-  app.use('/carts', cartRoutes(db));
-  app.use('/orders', orderRoutes(db));
-  app.use('/admin', adminRoutes(db, config));
+  app.use('/products', productRoutes(store));
+  app.use('/carts', cartRoutes(store));
+  app.use('/orders', orderRoutes(store));
+  app.use('/admin', adminRoutes(store, config));
 
   app.use((req, _res, next) => {
     next(new AppError('NOT_FOUND', `Route ${req.method} ${req.path} not found`));

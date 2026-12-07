@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.ts';
 import type { Config } from '../src/config.ts';
 import { openDatabase, type DB } from '../src/db/index.ts';
+import { createDataStore, type DataStore } from '../src/db/store.ts';
 import { addItem, createCart } from '../src/services/carts.ts';
 import { checkout } from '../src/services/checkout.ts';
 import { generateCoupon } from '../src/services/coupons.ts';
@@ -107,12 +108,14 @@ describe('concurrent checkouts across separate database connections', () => {
   let dir: string;
   let dbPath: string;
   let db: DB;
+  let store: DataStore;
   const coupon = { nthOrder: 2, discountPercent: 10 };
 
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cartlogic-concurrency-'));
     dbPath = path.join(dir, 'shop.db');
     db = openDatabase(dbPath);
+    store = createDataStore(db);
   });
   afterEach(() => {
     db.close();
@@ -121,8 +124,8 @@ describe('concurrent checkouts across separate database connections', () => {
 
   it('does not oversell limited inventory', async () => {
     const carts = Array.from({ length: 8 }, () => {
-      const cart = createCart(db);
-      addItem(db, cart.id, LIMITED, 1);
+      const cart = createCart(store);
+      addItem(store, cart.id, LIMITED, 1);
       return cart.id;
     });
 
@@ -136,14 +139,14 @@ describe('concurrent checkouts across separate database connections', () => {
 
   it('redeems a coupon at most once and never loses it', async () => {
     for (let i = 0; i < 2; i++) {
-      const cart = createCart(db);
-      addItem(db, cart.id, 'classic-tee', 1);
-      checkout(db, cart.id);
+      const cart = createCart(store);
+      addItem(store, cart.id, 'classic-tee', 1);
+      checkout(store, cart.id);
     }
-    const code = generateCoupon(db, coupon).code;
+    const code = generateCoupon(store, coupon).code;
     const carts = Array.from({ length: 6 }, () => {
-      const cart = createCart(db);
-      addItem(db, cart.id, 'wool-beanie', 1);
+      const cart = createCart(store);
+      addItem(store, cart.id, 'wool-beanie', 1);
       return cart.id;
     });
 
@@ -157,8 +160,8 @@ describe('concurrent checkouts across separate database connections', () => {
   });
 
   it('replays the same cart checkout from several instances without duplicating it', async () => {
-    const cart = createCart(db);
-    addItem(db, cart.id, 'denim-jacket', 2);
+    const cart = createCart(store);
+    addItem(store, cart.id, 'denim-jacket', 2);
 
     const results = await runInParallel(dbPath, Array.from({ length: 6 }, () => ({ action: 'checkout' as const, cartId: cart.id })));
 
@@ -171,9 +174,9 @@ describe('concurrent checkouts across separate database connections', () => {
 
   it('generates one coupon per milestone across instances', async () => {
     for (let i = 0; i < 2; i++) {
-      const cart = createCart(db);
-      addItem(db, cart.id, 'classic-tee', 1);
-      checkout(db, cart.id);
+      const cart = createCart(store);
+      addItem(store, cart.id, 'classic-tee', 1);
+      checkout(store, cart.id);
     }
     const results = await runInParallel(dbPath, Array.from({ length: 6 }, () => ({ action: 'generateCoupon' as const, ...coupon })));
 

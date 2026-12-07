@@ -7,6 +7,7 @@
  */
 import { parentPort, workerData } from 'node:worker_threads';
 import { openDatabase } from '../../src/db/index.ts';
+import { createDataStore } from '../../src/db/store.ts';
 import { AppError } from '../../src/errors.ts';
 import { checkout } from '../../src/services/checkout.ts';
 import { generateCoupon } from '../../src/services/coupons.ts';
@@ -27,18 +28,19 @@ Atomics.wait(flags, 1, 0); // block until the main thread flips "go"
 let result: WorkerResult;
 try {
   const db = openDatabase(dbPath);
+  const store = createDataStore(db);
   try {
     switch (task.action) {
       case 'open':
         result = { ok: true, value: null };
         break;
       case 'checkout': {
-        const { order, replayed } = checkout(db, task.cartId, { couponCode: task.couponCode });
+        const { order, replayed } = checkout(store, task.cartId, { couponCode: task.couponCode });
         result = { ok: true, value: { orderId: order.id, replayed } };
         break;
       }
       case 'generateCoupon':
-        result = { ok: true, value: generateCoupon(db, task).code };
+        result = { ok: true, value: generateCoupon(store, task).code };
         break;
     }
   } finally {

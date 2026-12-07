@@ -1,87 +1,46 @@
 import { randomUUID } from 'node:crypto';
-import { writeTransaction } from '../db/tx.ts';
-import type { DB } from '../db/index.ts';
+import type { CartView } from '../api/responses.ts';
+import type { CartRecord } from '../db/records.ts';
+import type { DataStore } from '../db/store.ts';
 import { AppError } from '../errors.ts';
 import { CURRENCY, lineTotal, sumCents } from '../money.ts';
-import { requireProductRow } from './products.ts';
-import type { CartView } from '../api/responses.ts';
+import { requireProduct } from './products.ts';
 
-export type CartStatus = 'open' | 'checked_out';
-
-export interface CartRow {
-  id: string;
-  status: CartStatus;
-  created_at: string;
-  updated_at: string;
-}
-
-/** A cart line joined with the product's *current* price and stock. */
-export interface CartLineRow {
-  product_id: string;
-  name: string;
-  price_cents: number;
-  inventory: number;
-  quantity: number;
-}
-
-export function findCartRow(db: DB, cartId: string): CartRow | undefined {
-  return db.prepare('SELECT id, status, created_at, updated_at FROM carts WHERE id = ?').get(cartId) as
-    | CartRow
-    | undefined;
-}
-
-export function requireCartRow(db: DB, cartId: string): CartRow {
-  const cart = findCartRow(db, cartId);
+export function requireCart(store: DataStore, cartId: string): CartRecord {
+  const cart = store.carts.findById(cartId);
   if (!cart) throw new AppError('CART_NOT_FOUND', `Cart ${cartId} does not exist`, { cartId });
   return cart;
 }
 
-export function cartLines(db: DB, cartId: string): CartLineRow[] {
-  return db
-    .prepare(
-      `SELECT ci.product_id, p.name, p.price_cents, p.inventory, ci.quantity
-         FROM cart_items ci
-         JOIN products p ON p.id = ci.product_id
-        WHERE ci.cart_id = ?
-        ORDER BY ci.added_at, ci.product_id`,
-    )
-    .all(cartId) as CartLineRow[];
-}
-
-function orderIdForCart(db: DB, cartId: string): string | null {
-  const row = db.prepare('SELECT id FROM orders WHERE cart_id = ?').get(cartId) as { id: string } | undefined;
-  return row?.id ?? null;
-}
-
-function buildView(db: DB, cart: CartRow): CartView {
-  const items = cartLines(db, cart.id).map((l) => ({
-    productId: l.product_id,
+function buildView(store: DataStore, cart: CartRecord): CartView {
+  const items = store.carts.lines(cart.id).map((l) => ({
+    productId: l.productId,
     name: l.name,
-    unitPriceCents: l.price_cents,
+    unitPriceCents: l.priceCents,
     quantity: l.quantity,
-    lineTotalCents: lineTotal(l.price_cents, l.quantity),
+    lineTotalCents: lineTotal(l.priceCents, l.quantity),
     availableInventory: l.inventory,
     inStock: l.quantity <= l.inventory,
   }));
   return {
     id: cart.id,
     status: cart.status,
-    orderId: cart.status === 'checked_out' ? orderIdForCart(db, cart.id) : null,
+    orderId: cart.status === 'checked_out' ? (store.orders.findByCartId(cart.id)?.id ?? null) : null,
     currency: CURRENCY,
     items,
     itemCount: items.reduce((n, i) => n + i.quantity, 0),
     subtotalCents: sumCents(items.map((i) => i.lineTotalCents)),
-    createdAt: cart.created_at,
-    updatedAt: cart.updated_at,
+    createdAt: cart.createdAt,
+    updatedAt: cart.updatedAt,
   };
 }
 
-function requireOpenCart(db: DB, cartId: string): CartRow {
-  const cart = requireCartRow(db, cartId);
+function requireOpenCart(store: DataStore, cartId: string): CartRecord {
+  const cart = requireCart(store, cartId);
   if (cart.status !== 'open') {
     throw new AppError('CART_ALREADY_CHECKED_OUT', 'Cart has already been checked out and can no longer change', {
       cartId,
-      orderId: orderIdForCart(db, cartId),
+      orderId: store.orders.findByCartId(cartId)?.id ?? null,
     });
   }
   return cart;
@@ -99,19 +58,15 @@ function assertStockCovers(productId: string, requested: number, available: numb
   }
 }
 
-function touch(db: DB, cartId: string): void {
-  db.prepare('UPDATE carts SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), cartId);
-}
-
-export function createCart(db: DB): CartView {
+export function createCart(store: DataStore): CartView {
   const now = new Date().toISOString();
-  const id = randomUUID();
-  db.prepare('INSERT INTO carts (id, status, created_at, updated_at) VALUES (?, ?, ?, ?)').run(id, 'open', now, now);
-  return getCart(db, id);
+  const cart: CartRecord = { id: randomUUID(), status: 'open', createdAt: now, updatedAt: now };
+  store.carts.insert(cart);
+  return buildView(store, cart);
 }
 
-export function getCart(db: DB, cartId: string): CartView {
-  return buildView(db, requireCartRow(db, cartId));
+export function getCart(store: DataStore, cartId: string): CartView {
+  return buildView(store, requireCart(store, cartId));
 }
 
 /**
@@ -119,56 +74,46 @@ export function getCart(db: DB, cartId: string): CartView {
  * (ITEM_ALREADY_IN_CART) rather than incrementing, so a retried request cannot silently double the
  * quantity. Use updateItem to change quantities.
  */
-export function addItem(db: DB, cartId: string, productId: string, quantity: number): CartView {
-  return writeTransaction(db, () => {
-    requireOpenCart(db, cartId);
-    const product = requireProductRow(db, productId);
-    const existing = db
-      .prepare('SELECT quantity FROM cart_items WHERE cart_id = ? AND product_id = ?')
-      .get(cartId, productId) as { quantity: number } | undefined;
-    if (existing) {
+export function addItem(store: DataStore, cartId: string, productId: string, quantity: number): CartView {
+  return store.write(() => {
+    requireOpenCart(store, cartId);
+    const product = requireProduct(store, productId);
+    const existing = store.carts.itemQuantity(cartId, productId);
+    if (existing !== undefined) {
       throw new AppError('ITEM_ALREADY_IN_CART', `${productId} is already in the cart; update its quantity instead`, {
         productId,
-        quantity: existing.quantity,
+        quantity: existing,
       });
     }
     assertStockCovers(productId, quantity, product.inventory);
-    db.prepare('INSERT INTO cart_items (cart_id, product_id, quantity, added_at) VALUES (?, ?, ?, ?)').run(
-      cartId,
-      productId,
-      quantity,
-      new Date().toISOString(),
-    );
-    touch(db, cartId);
-    return getCart(db, cartId);
+    const now = new Date().toISOString();
+    store.carts.insertItem(cartId, productId, quantity, now);
+    store.carts.touch(cartId, now);
+    return getCart(store, cartId);
   });
 }
 
 /** Set (not increment) the quantity of a line already in the cart. Idempotent under retries. */
-export function updateItem(db: DB, cartId: string, productId: string, quantity: number): CartView {
-  return writeTransaction(db, () => {
-    requireOpenCart(db, cartId);
-    const product = requireProductRow(db, productId);
+export function updateItem(store: DataStore, cartId: string, productId: string, quantity: number): CartView {
+  return store.write(() => {
+    requireOpenCart(store, cartId);
+    const product = requireProduct(store, productId);
     assertStockCovers(productId, quantity, product.inventory);
-    const result = db
-      .prepare('UPDATE cart_items SET quantity = ? WHERE cart_id = ? AND product_id = ?')
-      .run(quantity, cartId, productId);
-    if (result.changes === 0) {
+    if (!store.carts.setItemQuantity(cartId, productId, quantity)) {
       throw new AppError('CART_ITEM_NOT_FOUND', `${productId} is not in the cart`, { productId });
     }
-    touch(db, cartId);
-    return getCart(db, cartId);
+    store.carts.touch(cartId, new Date().toISOString());
+    return getCart(store, cartId);
   });
 }
 
-export function removeItem(db: DB, cartId: string, productId: string): CartView {
-  return writeTransaction(db, () => {
-    requireOpenCart(db, cartId);
-    const result = db.prepare('DELETE FROM cart_items WHERE cart_id = ? AND product_id = ?').run(cartId, productId);
-    if (result.changes === 0) {
+export function removeItem(store: DataStore, cartId: string, productId: string): CartView {
+  return store.write(() => {
+    requireOpenCart(store, cartId);
+    if (!store.carts.deleteItem(cartId, productId)) {
       throw new AppError('CART_ITEM_NOT_FOUND', `${productId} is not in the cart`, { productId });
     }
-    touch(db, cartId);
-    return getCart(db, cartId);
+    store.carts.touch(cartId, new Date().toISOString());
+    return getCart(store, cartId);
   });
 }

@@ -1,22 +1,12 @@
 import { randomInt } from 'node:crypto';
-import type { CouponConfig } from '../config.ts';
-import { writeTransaction } from '../db/tx.ts';
-import type { DB } from '../db/index.ts';
-import { AppError, invariant } from '../errors.ts';
 import type { CouponView, RewardsStatus } from '../api/responses.ts';
+import type { CouponConfig } from '../config.ts';
+import type { CouponRecord } from '../db/records.ts';
+import type { DataStore } from '../db/store.ts';
+import { AppError } from '../errors.ts';
 
 export type { CouponView, RewardsStatus };
 
-export interface CouponRow {
-  code: string;
-  milestone: number;
-  discount_percent: number;
-  created_at: string;
-  redeemed_order_id: string | null;
-  redeemed_at: string | null;
-}
-
-const COUPON_COLUMNS = 'code, milestone, discount_percent, created_at, redeemed_order_id, redeemed_at';
 // No 0/O/1/I/L, so codes can be read aloud and typed without ambiguity.
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
@@ -31,37 +21,29 @@ function generateCode(discountPercent: number): string {
   return `SAVE${discountPercent}-${suffix}`;
 }
 
-export function toCouponView(row: CouponRow): CouponView {
+export function toCouponView(coupon: CouponRecord): CouponView {
   return {
-    code: row.code,
-    milestone: row.milestone,
-    discountPercent: row.discount_percent,
-    status: row.redeemed_order_id === null ? 'available' : 'redeemed',
-    createdAt: row.created_at,
-    redeemedOrderId: row.redeemed_order_id,
-    redeemedAt: row.redeemed_at,
+    code: coupon.code,
+    milestone: coupon.milestone,
+    discountPercent: coupon.discountPercent,
+    status: coupon.redeemedOrderId === null ? 'available' : 'redeemed',
+    createdAt: coupon.createdAt,
+    redeemedOrderId: coupon.redeemedOrderId,
+    redeemedAt: coupon.redeemedAt,
   };
 }
 
-export function findCouponRow(db: DB, code: string): CouponRow | undefined {
-  return db.prepare(`SELECT ${COUPON_COLUMNS} FROM coupons WHERE code = ?`).get(normalizeCouponCode(code)) as
-    | CouponRow
-    | undefined;
+export function listCoupons(store: DataStore): CouponView[] {
+  return store.coupons.list().map(toCouponView);
 }
 
-export function listCoupons(db: DB): CouponView[] {
-  const rows = db.prepare(`SELECT ${COUPON_COLUMNS} FROM coupons ORDER BY milestone`).all() as CouponRow[];
-  return rows.map(toCouponView);
-}
-
-export function rewardsStatus(db: DB, config: CouponConfig): RewardsStatus {
-  const ordersPlaced = db.prepare('SELECT COUNT(*) FROM orders').pluck().get() as number;
+export function rewardsStatus(store: DataStore, config: CouponConfig): RewardsStatus {
+  const ordersPlaced = store.orders.count();
   const latestMilestone = Math.floor(ordersPlaced / config.nthOrder) * config.nthOrder;
-  // ">=" rather than "=": if n is reconfigured, a coupon already issued for a later milestone also
-  // counts as rewarding this one, so a config change cannot mint extra coupons for past orders.
+  // "At or after" rather than "equal": if n is reconfigured, a coupon already issued for a later
+  // milestone also counts as rewarding this one, so a config change cannot mint extra coupons.
   const latestMilestoneRewarded =
-    latestMilestone > 0 &&
-    db.prepare('SELECT 1 FROM coupons WHERE milestone >= ? LIMIT 1').get(latestMilestone) !== undefined;
+    latestMilestone > 0 && store.coupons.firstCodeAtOrAfterMilestone(latestMilestone) !== undefined;
   return {
     nthOrder: config.nthOrder,
     discountPercent: config.discountPercent,
@@ -78,12 +60,12 @@ export function rewardsStatus(db: DB, config: CouponConfig): RewardsStatus {
  *
  * Only the *latest* milestone is eligible. If milestones 5 and 10 were both reached before anyone
  * asked, one coupon is generated (for 10) and milestone 5 is forfeited. The read of the order count
- * and the insert run in one immediate transaction, and UNIQUE(coupons.milestone) backs it up, so
- * concurrent requests produce exactly one coupon per milestone.
+ * and the insert run in one write unit of work (lock held throughout), and UNIQUE(coupons.milestone)
+ * backs it up, so concurrent requests produce exactly one coupon per milestone.
  */
-export function generateCoupon(db: DB, config: CouponConfig): CouponView {
-  return writeTransaction(db, () => {
-    const status = rewardsStatus(db, config);
+export function generateCoupon(store: DataStore, config: CouponConfig): CouponView {
+  return store.write(() => {
+    const status = rewardsStatus(store, config);
     if (status.latestMilestone === 0) {
       throw new AppError(
         'MILESTONE_NOT_REACHED',
@@ -92,27 +74,23 @@ export function generateCoupon(db: DB, config: CouponConfig): CouponView {
       );
     }
     if (status.latestMilestoneRewarded) {
-      const existing = db
-        .prepare('SELECT code FROM coupons WHERE milestone >= ? ORDER BY milestone LIMIT 1')
-        .pluck()
-        .get(status.latestMilestone) as string;
       throw new AppError('MILESTONE_ALREADY_REWARDED', `Milestone ${status.latestMilestone} already has a coupon`, {
         milestone: status.latestMilestone,
-        couponCode: existing,
+        couponCode: store.coupons.firstCodeAtOrAfterMilestone(status.latestMilestone),
         ordersPlaced: status.ordersPlaced,
         ordersUntilNextMilestone: status.ordersUntilNextMilestone,
       });
     }
 
-    const code = generateCode(config.discountPercent);
-    db.prepare('INSERT INTO coupons (code, milestone, discount_percent, created_at) VALUES (?, ?, ?, ?)').run(
-      code,
-      status.latestMilestone,
-      config.discountPercent,
-      new Date().toISOString(),
-    );
-    const row = findCouponRow(db, code);
-    invariant(row, 'coupon just inserted is missing');
-    return toCouponView(row);
+    const coupon: CouponRecord = {
+      code: generateCode(config.discountPercent),
+      milestone: status.latestMilestone,
+      discountPercent: config.discountPercent,
+      createdAt: new Date().toISOString(),
+      redeemedOrderId: null,
+      redeemedAt: null,
+    };
+    store.coupons.insert(coupon);
+    return toCouponView(coupon);
   });
 }
