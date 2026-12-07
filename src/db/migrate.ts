@@ -13,10 +13,13 @@ export const MIGRATIONS_DIR = path.resolve(import.meta.dirname, '../../migration
  * Each runs in its own locked transaction and re-checks first, so instances starting together
  * apply each migration exactly once. Never edit a migration that has shipped; add a new one.
  *
+ * Foreign-key enforcement is off while migrating (SQLite's recipe for rebuilding a table), and
+ * each migration must leave `PRAGMA foreign_key_check` clean before it commits.
+ *
  * @param db - The connection.
  * @param dir - Folder of `.sql` files.
  * @returns The files applied by this call.
- * @throws Error If a migration's SQL fails (it's rolled back and not recorded).
+ * @throws Error If a migration's SQL fails or breaks a foreign key (it's rolled back and not recorded).
  */
 export function runMigrations(db: DB, dir: string = MIGRATIONS_DIR): string[] {
   db.exec(`
@@ -31,15 +34,25 @@ export function runMigrations(db: DB, dir: string = MIGRATIONS_DIR): string[] {
   const record = db.prepare('INSERT INTO schema_migrations (name) VALUES (?)');
 
   const applied: string[] = [];
-  for (const file of files) {
-    if (isApplied.get(file)) continue; // cheap pre-check without taking the write lock
-    const sql = fs.readFileSync(path.join(dir, file), 'utf8');
-    db.transaction(() => {
-      if (isApplied.get(file)) return; // another process won the race
-      db.exec(sql);
-      record.run(file);
-      applied.push(file);
-    }).immediate();
+  const foreignKeysWereOn = db.pragma('foreign_keys', { simple: true }) === 1;
+  db.pragma('foreign_keys = OFF'); // can only be changed outside a transaction
+  try {
+    for (const file of files) {
+      if (isApplied.get(file)) continue; // cheap pre-check without taking the write lock
+      const sql = fs.readFileSync(path.join(dir, file), 'utf8');
+      db.transaction(() => {
+        if (isApplied.get(file)) return; // another process won the race
+        db.exec(sql);
+        const broken = db.pragma('foreign_key_check') as unknown[];
+        if (broken.length > 0) {
+          throw new Error(`Migration ${file} leaves ${broken.length} foreign key violation(s)`);
+        }
+        record.run(file);
+        applied.push(file);
+      }).immediate();
+    }
+  } finally {
+    if (foreignKeysWereOn) db.pragma('foreign_keys = ON');
   }
   return applied;
 }

@@ -40,4 +40,18 @@ describe('runMigrations', () => {
     expect(MIGRATIONS_DIR).toBe(path.resolve(import.meta.dirname, '../migrations'));
     expect(fs.existsSync(MIGRATIONS_DIR)).toBe(true);
   });
+
+  it('rejects a migration that leaves broken foreign keys, and restores enforcement', () => {
+    db.pragma('foreign_keys = ON');
+    fs.writeFileSync(path.join(dir, '001_parent.sql'), 'CREATE TABLE parent (id INTEGER PRIMARY KEY);');
+    fs.writeFileSync(
+      path.join(dir, '002_orphan.sql'),
+      'CREATE TABLE child (parent_id INTEGER REFERENCES parent (id)); INSERT INTO child VALUES (42);',
+    );
+
+    expect(() => runMigrations(db, dir)).toThrow(/foreign key violation/);
+    expect(db.prepare('SELECT name FROM schema_migrations').pluck().all()).toEqual(['001_parent.sql']);
+    expect(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'child'").get()).toBeUndefined();
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+  });
 });
