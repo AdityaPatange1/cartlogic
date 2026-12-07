@@ -8,22 +8,40 @@
 import { ERROR_STATUS, type ErrorCode } from '../errors.ts';
 import { z } from './zod.ts';
 
+/**
+ * Build a schema for a money amount: a non-negative integer number of cents.
+ *
+ * @param description - What the amount means. The unit note is appended automatically.
+ * @param example - Example value for the spec.
+ * @returns A Zod integer schema with a minimum of 0.
+ */
 const Cents = (description: string, example: number) =>
   z.int().min(0).openapi({ description: `${description} Integer minor units (cents).`, example });
 
+/** ISO-8601 UTC timestamp string, as produced by `Date#toISOString()`. */
 const Timestamp = z.iso.datetime().openapi({ description: 'ISO-8601 UTC timestamp.', example: '2026-12-06T17:56:33.102Z' });
+/**
+ * Build a schema for a UUID string (documented with `format: uuid`).
+ *
+ * @param example - Example UUID for the spec.
+ * @returns A Zod string schema.
+ */
 const Uuid = (example: string) => z.string().openapi({ format: 'uuid', example });
+/** The single supported currency, echoed in every money-bearing response. */
 const Currency = z.literal('USD').openapi({ description: 'ISO-4217 currency of every amount in the response.' });
 
 // ---------------------------------------------------------------------------------------------
 // Errors
 
+/** Every error code, as a non-empty tuple for `z.enum`. Derived from `ERROR_STATUS` so the two can't diverge. */
 const ERROR_CODES = Object.keys(ERROR_STATUS) as [ErrorCode, ...ErrorCode[]];
 
+/** Enum of every error code the API can return (component `ErrorCode`). */
 export const ErrorCodeSchema = z.enum(ERROR_CODES).openapi('ErrorCode', {
   description: 'Stable, machine-readable error code. Each code always maps to the same HTTP status.',
 });
 
+/** The error envelope used by every non-2xx response: `{ error: { code, message, details? } }`. */
 export const ErrorResponseSchema = z
   .strictObject({
     error: z.strictObject({
@@ -40,6 +58,7 @@ export const ErrorResponseSchema = z
 // ---------------------------------------------------------------------------------------------
 // Products
 
+/** A catalogue product with its current price and stock (component `Product`). */
 export const ProductSchema = z
   .strictObject({
     id: z.string().openapi({ example: 'classic-tee' }),
@@ -49,11 +68,13 @@ export const ProductSchema = z
   })
   .openapi('Product');
 
+/** Response of `GET /products`. */
 export const ProductListSchema = z.strictObject({ products: z.array(ProductSchema) }).openapi('ProductList');
 
 // ---------------------------------------------------------------------------------------------
 // Carts
 
+/** One cart line priced at the product's current price, with a stock flag (component `CartItem`). */
 export const CartItemSchema = z
   .strictObject({
     productId: z.string().openapi({ example: 'classic-tee' }),
@@ -68,6 +89,7 @@ export const CartItemSchema = z
   })
   .openapi('CartItem');
 
+/** A cart with live-priced lines and subtotal (component `Cart`). */
 export const CartSchema = z
   .strictObject({
     id: Uuid('16f82ac1-fa1e-48b4-b560-a6054a11a613'),
@@ -87,6 +109,7 @@ export const CartSchema = z
 // ---------------------------------------------------------------------------------------------
 // Orders
 
+/** One purchased line, frozen at checkout (component `OrderItem`). */
 export const OrderItemSchema = z
   .strictObject({
     productId: z.string().openapi({ example: 'denim-jacket' }),
@@ -97,6 +120,7 @@ export const OrderItemSchema = z
   })
   .openapi('OrderItem');
 
+/** The coupon applied to an order and the amount it took off (component `OrderDiscount`). */
 export const OrderDiscountSchema = z
   .strictObject({
     couponCode: z.string().openapi({ example: 'SAVE10-ZSSZY7WF' }),
@@ -105,6 +129,7 @@ export const OrderDiscountSchema = z
   })
   .openapi('OrderDiscount');
 
+/** A placed order: line snapshot, subtotal, discount and total (component `Order`). */
 export const OrderSchema = z
   .strictObject({
     id: Uuid('ff9d6ccc-d173-420c-a0ab-06ee637cfd95'),
@@ -121,11 +146,13 @@ export const OrderSchema = z
   })
   .openapi('Order');
 
+/** Response of `GET /admin/orders`. */
 export const OrderListSchema = z.strictObject({ orders: z.array(OrderSchema) }).openapi('OrderList');
 
 // ---------------------------------------------------------------------------------------------
 // Coupons and rewards
 
+/** A milestone coupon with its derived status (component `Coupon`). */
 export const CouponSchema = z
   .strictObject({
     code: z.string().openapi({ example: 'SAVE10-ZSSZY7WF' }),
@@ -138,8 +165,10 @@ export const CouponSchema = z
   })
   .openapi('Coupon');
 
+/** Response of `GET /admin/coupons`. */
 export const CouponListSchema = z.strictObject({ coupons: z.array(CouponSchema) }).openapi('CouponList');
 
+/** Milestone progress and coupon-generation eligibility (component `RewardsStatus`). */
 export const RewardsStatusSchema = z
   .strictObject({
     nthOrder: z.int().min(1).openapi({ description: 'n: every nth placed order reaches a milestone.', example: 5 }),
@@ -155,6 +184,7 @@ export const RewardsStatusSchema = z
 // ---------------------------------------------------------------------------------------------
 // Report
 
+/** Response of `GET /admin/report`: sales, revenue, coupon counts and reward status (component `SalesReport`). */
 export const SalesReportSchema = z
   .strictObject({
     generatedAt: Timestamp,
@@ -191,14 +221,22 @@ export const SalesReportSchema = z
 // ---------------------------------------------------------------------------------------------
 // Health
 
+/** Response of `GET /`. */
 export const HelloSchema = z.strictObject({ message: z.string().openapi({ example: 'Hello, World!' }) }).openapi('Hello');
+/** Response of `GET /health`: the service and its database are reachable. */
 export const HealthSchema = z
   .strictObject({ status: z.literal('ok'), database: z.literal('ok') })
   .openapi('Health');
 
+/** API view of a product. Returned by the product service. */
 export type ProductView = z.infer<typeof ProductSchema>;
+/** API view of a cart. Returned by the cart service. */
 export type CartView = z.infer<typeof CartSchema>;
+/** API view of an order. Returned by the order and checkout services. */
 export type OrderView = z.infer<typeof OrderSchema>;
+/** API view of a coupon. Returned by the coupon service. */
 export type CouponView = z.infer<typeof CouponSchema>;
+/** Milestone status, part of the report. Computed by the coupon service. */
 export type RewardsStatus = z.infer<typeof RewardsStatusSchema>;
+/** API view of the sales report. Returned by the report service. */
 export type SalesReport = z.infer<typeof SalesReportSchema>;

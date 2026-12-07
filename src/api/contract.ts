@@ -14,6 +14,19 @@ import { ERROR_STATUS, type ErrorCode } from '../errors.ts';
 import { OPERATIONS } from './openapi.ts';
 import { ErrorResponseSchema } from './responses.ts';
 
+/**
+ * Check one response against the documented contract.
+ *
+ * Requests that don't match any documented operation (unknown routes, or failures before routing
+ * such as invalid JSON) must still return the standard error envelope, with the status that their
+ * error code maps to.
+ *
+ * @param method - Upper-case HTTP method of the request.
+ * @param pathname - Request path without the query string.
+ * @param status - HTTP status about to be sent.
+ * @param body - JSON body about to be sent.
+ * @returns A human-readable description of the violation, or `null` when the response conforms.
+ */
 export function findViolation(method: string, pathname: string, status: number, body: unknown): string | null {
   const op = OPERATIONS.find((o) => o.method === method && o.matcher.test(pathname));
 
@@ -44,9 +57,22 @@ export function findViolation(method: string, pathname: string, status: number, 
   return null;
 }
 
+/**
+ * Express middleware that wraps `res.json` to check every JSON response with {@link findViolation}.
+ * Enabled in tests only (`createApp({ validateResponses: true })`). Production doesn't pay for it.
+ *
+ * @returns The middleware. Mount it before all routes.
+ */
 export function validateResponses(): RequestHandler {
   return (req, res, next) => {
     const send = res.json.bind(res);
+    /**
+     * Check the body against the contract, then send it. A violation is logged and the response
+     * is replaced with a 500 naming the violation.
+     *
+     * @param body - The JSON body the route wanted to send.
+     * @returns The Express response (for chaining), as `res.json` does.
+     */
     res.json = (body: unknown) => {
       const violation = findViolation(req.method, req.originalUrl.split('?')[0] ?? '', res.statusCode, body);
       if (!violation) return send(body);
