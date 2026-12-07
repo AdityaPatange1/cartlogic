@@ -7,13 +7,14 @@ import { openDatabase } from '../../src/db/index.ts';
 import { createDataStore } from '../../src/db/store.ts';
 import { AppError } from '../../src/errors.ts';
 import { checkout } from '../../src/services/checkout.ts';
-import { generateCoupon } from '../../src/services/coupons.ts';
+import { createManualCoupon, generateCoupon } from '../../src/services/coupons.ts';
 
 /** What a worker should do. */
 export type WorkerTask =
   | { action: 'open' }
   | { action: 'checkout'; cartId: string; couponCode?: string }
-  | { action: 'generateCoupon'; nthOrder: number; discountPercent: number };
+  | { action: 'generateCoupon'; nthOrder: number; discountPercent: number }
+  | { action: 'manualCoupon'; discountPercent: number; code: string };
 
 /** What a worker reports: the value, or the error code it hit. */
 export type WorkerResult = { ok: true; value: unknown } | { ok: false; code: string };
@@ -40,6 +41,9 @@ try {
       }
       case 'generateCoupon':
         result = { ok: true, value: generateCoupon(store, task).code };
+        break;
+      case 'manualCoupon':
+        result = { ok: true, value: createManualCoupon(store, task).code };
         break;
     }
   } finally {

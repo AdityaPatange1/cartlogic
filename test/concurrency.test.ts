@@ -96,6 +96,16 @@ describe('concurrent and repeated HTTP requests', () => {
     expect(codes(responses.filter((r) => r.status !== 201))).toEqual(Array(5).fill('MILESTONE_ALREADY_REWARDED'));
     expect(count(ctx.db, 'coupons')).toBe(1);
   });
+
+  it('creates a custom-code manual coupon once when the same request races', async () => {
+    const responses = await Promise.all(
+      Array.from({ length: 6 }, () => request(server).post('/admin/coupons/manual').send({ discountPercent: 20, code: 'FLASH' })),
+    );
+
+    expect(responses.filter((r) => r.status === 201)).toHaveLength(1);
+    expect(codes(responses.filter((r) => r.status !== 201))).toEqual(Array(5).fill('COUPON_CODE_TAKEN'));
+    expect(count(ctx.db, 'coupons')).toBe(1);
+  });
 });
 
 /**
@@ -181,6 +191,17 @@ describe('concurrent checkouts across separate database connections', () => {
     const results = await runInParallel(dbPath, Array.from({ length: 6 }, () => ({ action: 'generateCoupon' as const, ...coupon })));
 
     expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(count(db, 'coupons')).toBe(1);
+  });
+
+  it('issues a custom code at most once across instances', async () => {
+    const results = await runInParallel(
+      dbPath,
+      Array.from({ length: 6 }, () => ({ action: 'manualCoupon' as const, discountPercent: 20, code: 'FLASH' })),
+    );
+
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok).map((r) => (r.ok ? null : r.code))).toEqual(Array(5).fill('COUPON_CODE_TAKEN'));
     expect(count(db, 'coupons')).toBe(1);
   });
 
