@@ -68,9 +68,11 @@ redeemed_order_id IS NULL` (`src/db/repositories/coupons.ts`), which must report
 ### I6. At most one coupon per milestone, and only for a reached milestone
 
 **Enforced by:** `generateCoupon` reads the order count and inserts the coupon in one immediate
-transaction (`src/services/coupons.ts`).
+transaction (`src/services/coupons.ts`). Manual coupons have no milestone, so they can't fill or
+block one.
 
-**Database backstop:** `UNIQUE (coupons.milestone)`.
+**Database backstop:** `UNIQUE (coupons.milestone)`, and
+`CHECK ((kind = 'milestone') = (milestone IS NOT NULL))`.
 
 ### I7. Money adds up
 
@@ -98,6 +100,15 @@ data.
 gross − discounts = net (`src/services/reports.ts`).
 
 **Database backstop:** None needed; the report only reads.
+
+### I10. Every coupon code is unique
+
+**Invariant:** No two coupons share a code, whatever their kind or letter case.
+
+**Enforced by:** Codes are stored upper-case. `createManualCoupon` checks a custom code inside its
+write transaction and answers `409 COUPON_CODE_TAKEN`; generated codes are checked before insert.
+
+**Database backstop:** `coupons.code` is the primary key.
 
 ## 2. Ambiguities and chosen semantics
 
@@ -204,6 +215,40 @@ step").
 **Chosen semantics:** JSON integers from 1 to 1000 per line. Numeric strings are rejected.
 
 **Why:** Catches typos, and keeps cent arithmetic far from overflow.
+
+### Arbitrary coupons outside the milestone scheme
+
+**Chosen semantics:** A separate admin endpoint, `POST /admin/coupons/manual`, issues a coupon at
+any time. These coupons are `kind: manual` with no milestone. They redeem exactly like milestone
+coupons (single use, never consumed by a failed checkout) and never count toward or against
+milestone rewards.
+
+**Why:** The milestone rule stays simple and untouched, and admins get a separate, explicit tool
+for promotions.
+
+### The discount on a manual coupon
+
+**Chosen semantics:** The admin must give `discountPercent` (1–100). There's no default.
+
+**Why:** My product call: issuing a discount should always be a deliberate choice, not an
+inherited setting.
+
+### Custom codes for manual coupons
+
+**Chosen semantics:** Optional. A custom code is 3–32 letters, digits or hyphens, case-insensitive,
+and stored upper-case. A taken code is `409 COUPON_CODE_TAKEN`. Without one, a random
+`SAVE{percent}-XXXXXXXX` code is generated.
+
+**Why:** Memorable codes like `WELCOME20` are the usual reason to issue a coupon by hand, and a
+fixed code also makes retries safe.
+
+### Manual coupons in the report
+
+**Chosen semantics:** They're included in `coupons.generated`, `available` and `redeemed`, with a
+`coupons.byKind` breakdown. Their discounts count in revenue like any other.
+
+**Why:** The report must reconcile with `GET /admin/coupons` and with orders, both of which include
+manual coupons. The breakdown keeps earned rewards distinguishable from promotions.
 
 ## 3. Material design decisions
 
@@ -359,6 +404,39 @@ at most one coupon is ever pending for the current milestone. Snapshotting `x` m
 **Consequences:** If admins wait too long, earlier milestones are lost by design. The report's
 `rewards` block (`eligibleForGeneration`, `ordersUntilNextMilestone`) makes eligibility visible
 without mutating anything.
+
+### Decision: Manual coupons share the coupons table, distinguished by kind
+
+**Context:** Admins need to issue coupons regardless of milestones, alongside the existing
+milestone endpoint. The original schema required every coupon to have a milestone.
+
+**Options considered:**
+1. Reuse `POST /admin/coupons` with a flag that bypasses the milestone rule.
+2. A separate `manual_coupons` table.
+3. One `coupons` table with a `kind` column and a nullable `milestone`, plus a separate endpoint.
+
+**Choice:** Option 3. Migration `003_manual_coupons.sql` rebuilds `coupons` with
+`kind IN ('milestone', 'manual')` and `CHECK ((kind = 'milestone') = (milestone IS NOT NULL))`.
+`POST /admin/coupons/manual` creates manual coupons.
+
+**Why:**
+- A flag on the existing endpoint would mix two different rules behind one URL, and make the
+  milestone endpoint's errors harder to reason about.
+- A second table would force checkout, code uniqueness and the report to look in two places.
+- With one table, redemption, single-use claiming and the report work unchanged. The milestone
+  query (`milestone >= n`) ignores NULLs, so manual coupons can't affect rewards.
+
+**Consequences:**
+- SQLite can't relax `NOT NULL` in place, so the migration rebuilds the table. That requires
+  foreign-key enforcement to be off, which can only be changed outside a transaction. The migration
+  runner now switches it off around migrations and rejects any migration that leaves
+  `PRAGMA foreign_key_check` dirty. An upgrade test proves existing coupons and the orders that
+  redeemed them survive.
+- The API's `Coupon` gained `kind`, and `milestone` became nullable. That's a breaking change for a
+  client that assumed a number. Acceptable before a first release; afterwards it would need
+  versioning.
+- Creating a manual coupon *without* a custom code isn't idempotent: a retry makes a second coupon.
+  Clients that may retry should send a code (see deferred items).
 
 ### Decision: Strict request validation, including rejecting unknown fields
 
@@ -585,6 +663,8 @@ every line → coupon exists and is unused → compute totals → insert the ord
 
 **Coupon generation:** count orders → latest milestone → already rewarded? → insert the coupon.
 
+**Manual coupon:** custom code free? (or generate an unused one) → insert the coupon.
+
 **Admin product update:** product exists → update.
 
 Because the write lock is taken before the first read, every check is done against state that
@@ -616,6 +696,9 @@ the same either way.
 
 **`POST /admin/coupons`:** A second call returns `409 MILESTONE_ALREADY_REWARDED` with the existing
 code.
+
+**`POST /admin/coupons/manual`:** With a custom code, a second call returns `409 COUPON_CODE_TAKEN`
+and creates nothing. Without one, every call creates a new coupon.
 
 **`GET /admin/report`:** Read-only. A test asserts `total_changes()` is unchanged.
 
@@ -696,12 +779,14 @@ The full catalogue is in [`docs/API.md`](./docs/API.md#error-format) and
 - Domain models in `src/models/`, one per file, each documenting its lifecycle, fields and
   invariants. They are type-only, which the architecture test also enforces.
 - JSDoc on every element of `src/`, `scripts/` and the test helpers, enforced by `npm run lint`.
-- 98 tests: unit (money), schema constraints, repositories, per-feature HTTP tests, report
+- 118 tests: unit (money), schema constraints, repositories, per-feature HTTP tests, report
   reconciliation, concurrency and retry (HTTP and multi-connection), lock contention, OpenAPI
   (spec validity, staleness, routing, and contract-checker behaviour), and architecture rules.
   Every HTTP response in the suite is also checked against the OpenAPI contract.
 - OpenAPI 3.1 specification generated from the Zod schemas: served at `/openapi.json` with
   Swagger UI at `/docs`, and committed as `docs/openapi.json`.
+- Manual coupons (`POST /admin/coupons/manual`): any percent, optional custom code, independent
+  of milestones, and broken out by kind in the report.
 - API guide (`docs/API.md`) and an executable walkthrough (`scripts/demo.sh`).
 
 ### Deliberately deferred
@@ -730,6 +815,18 @@ The full catalogue is in [`docs/API.md`](./docs/API.md#error-format) and
 
 **What it would take:** Refunds would need report adjustments and stock restoration. See §8 for the
 payment flow.
+
+#### Multi-use promo codes, usage limits and expiry for manual coupons
+
+**Why it's safe to defer:** Every coupon is single-use today, which keeps one rule for redemption.
+
+**What it would take:** A `max_redemptions` count and a redemptions table, replacing the single
+`redeemed_order_id`, plus `expires_at` checked at checkout.
+
+#### Idempotent manual coupon creation without a custom code
+
+**What it would take:** An `Idempotency-Key` header stored with the created coupon. Today, clients
+that may retry should send a custom code.
 
 #### Coupon expiry, stacking and minimum order value
 
@@ -848,7 +945,9 @@ Where I corrected, rejected or redirected the AI's output:
   (see "Charge the current price at checkout"). For the coupon backlog it recommended one coupon per request for the oldest
   unrewarded milestone; I chose latest-milestone-only, with older milestones forfeited (see "Coupons are admin-generated, for the latest milestone only").
   I accepted its recommendations to have no payment step and to count every order toward
-  milestones.
+  milestones. Later, for manual coupons, it recommended letting the discount default to the
+  configured x; I chose to require an explicit percentage, and accepted its suggestion of optional
+  custom codes.
 - **Stack redirected.** The first scaffold was plain JavaScript on the locally installed Node
   26.8.2. I redirected it to TypeScript (strict) and to the Node LTS line. 26.8.2 predated Node
   26's LTS promotion, so the project now targets 26.14.0 "Lithium" (`.nvmrc`, `engines`).
@@ -872,7 +971,7 @@ Where I corrected, rejected or redirected the AI's output:
 
 1. **Randomised concurrency testing.** A property-based test (for example `fast-check`) that
    generates interleavings of add, update, checkout, coupon and price-change operations across
-   worker connections, then asserts invariants I1–I9 and report reconciliation after each run.
+   worker connections, then asserts invariants I1–I10 and report reconciliation after each run.
    This catches classes of race that hand-written scenarios miss.
 2. **Price guard.** Add the optional `expectedTotalCents` on checkout to close the main UX gap in
    "Charge the current price at checkout".
