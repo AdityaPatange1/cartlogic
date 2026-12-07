@@ -4,26 +4,14 @@
     "title": "cartlogic API",
     "version": "0.1.0",
     "description": "Checkout and rewards service for an ecommerce store. Customers build carts and check out; every *n*th placed order makes an *x*% coupon available, generated on admin request.\n\n**Conventions**\n\n- **Money** is always integer minor units (cents) in fields ending in `Cents`; the currency is reported as `currency`.\n- **Errors** always use the `ErrorResponse` envelope. `error.code` is stable and each code maps to exactly one HTTP status; branch on the code, not the message. Unknown routes return `404 NOT_FOUND`.\n- **Request bodies are strict**: unknown fields are rejected with `400 VALIDATION_ERROR` rather than ignored.\n- **Retries**: checkout is idempotent per cart; `PATCH` sets absolute quantities; duplicate adds are rejected. `503 SERVICE_BUSY` is always safe to retry.\n- **Administrative operations** are everything under `/admin` (tag *Admin*, extension `x-administrative: true`). Authentication is out of scope for this exercise.",
-    "license": {
-      "name": "GPL-3.0-only",
-      "identifier": "GPL-3.0-only"
-    }
+    "license": { "name": "GPL-3.0-only", "identifier": "GPL-3.0-only" }
   },
   "servers": [
-    {
-      "url": "/",
-      "description": "The server hosting this document"
-    },
-    {
-      "url": "http://localhost:3000",
-      "description": "Local development"
-    }
+    { "url": "/", "description": "The server hosting this document" },
+    { "url": "http://localhost:3000", "description": "Local development" }
   ],
   "tags": [
-    {
-      "name": "Products",
-      "description": "Catalogue."
-    },
+    { "name": "Products", "description": "Catalogue." },
     {
       "name": "Carts",
       "description": "Build a cart. Prices are live; stock is not reserved."
@@ -32,18 +20,12 @@
       "name": "Checkout",
       "description": "Atomic, idempotent order placement with optional coupon."
     },
-    {
-      "name": "Orders",
-      "description": "Immutable order snapshots."
-    },
+    { "name": "Orders", "description": "Immutable order snapshots." },
     {
       "name": "Admin",
       "description": "Administrative operations (coupons, catalogue changes, reporting)."
     },
-    {
-      "name": "Meta",
-      "description": "Health and documentation."
-    }
+    { "name": "Meta", "description": "Health and documentation." }
   ],
   "components": {
     "schemas": {
@@ -52,10 +34,7 @@
         "format": "uuid",
         "example": "16f82ac1-fa1e-48b4-b560-a6054a11a613"
       },
-      "ProductId": {
-        "type": "string",
-        "example": "classic-tee"
-      },
+      "ProductId": { "type": "string", "example": "classic-tee" },
       "OrderId": {
         "type": "string",
         "format": "uuid",
@@ -64,14 +43,9 @@
       "Hello": {
         "type": "object",
         "properties": {
-          "message": {
-            "type": "string",
-            "example": "Hello, World!"
-          }
+          "message": { "type": "string", "example": "Hello, World!" }
         },
-        "required": [
-          "message"
-        ],
+        "required": ["message"],
         "additionalProperties": false
       },
       "ErrorResponse": {
@@ -80,9 +54,7 @@
           "error": {
             "type": "object",
             "properties": {
-              "code": {
-                "$ref": "#/components/schemas/ErrorCode"
-              },
+              "code": { "$ref": "#/components/schemas/ErrorCode" },
               "message": {
                 "type": "string",
                 "description": "Human-readable explanation. Do not parse."
@@ -93,16 +65,11 @@
                 "description": "Code-specific, machine-readable context (see each operation)."
               }
             },
-            "required": [
-              "code",
-              "message"
-            ],
+            "required": ["code", "message"],
             "additionalProperties": false
           }
         },
-        "required": [
-          "error"
-        ],
+        "required": ["error"],
         "additionalProperties": false
       },
       "ErrorCode": {
@@ -132,23 +99,10 @@
       "Health": {
         "type": "object",
         "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "ok"
-            ]
-          },
-          "database": {
-            "type": "string",
-            "enum": [
-              "ok"
-            ]
-          }
+          "status": { "type": "string", "enum": ["ok"] },
+          "database": { "type": "string", "enum": ["ok"] }
         },
-        "required": [
-          "status",
-          "database"
-        ],
+        "required": ["status", "database"],
         "additionalProperties": false
       },
       "ProductList": {
@@ -156,27 +110,17 @@
         "properties": {
           "products": {
             "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Product"
-            }
+            "items": { "$ref": "#/components/schemas/Product" }
           }
         },
-        "required": [
-          "products"
-        ],
+        "required": ["products"],
         "additionalProperties": false
       },
       "Product": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "example": "classic-tee"
-          },
-          "name": {
-            "type": "string",
-            "example": "Classic Cotton T-Shirt"
-          },
+          "id": { "type": "string", "example": "classic-tee" },
+          "name": { "type": "string", "example": "Classic Cotton T-Shirt" },
           "priceCents": {
             "type": "integer",
             "minimum": 0,
@@ -190,12 +134,7 @@
             "example": 100
           }
         },
-        "required": [
-          "id",
-          "name",
-          "priceCents",
-          "inventory"
-        ],
+        "required": ["id", "name", "priceCents", "inventory"],
         "additionalProperties": false
       },
       "Cart": {
@@ -208,33 +147,23 @@
           },
           "status": {
             "type": "string",
-            "enum": [
-              "open",
-              "checked_out"
-            ],
+            "enum": ["open", "checked_out"],
             "description": "A checked-out cart can no longer change."
           },
           "orderId": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "format": "uuid",
             "example": "ff9d6ccc-d173-420c-a0ab-06ee637cfd95",
             "description": "The order created from this cart, once checked out."
           },
           "currency": {
             "type": "string",
-            "enum": [
-              "USD"
-            ],
+            "enum": ["USD"],
             "description": "ISO-4217 currency of every amount in the response."
           },
           "items": {
             "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CartItem"
-            }
+            "items": { "$ref": "#/components/schemas/CartItem" }
           },
           "itemCount": {
             "type": "integer",
@@ -277,25 +206,15 @@
       "CartItem": {
         "type": "object",
         "properties": {
-          "productId": {
-            "type": "string",
-            "example": "classic-tee"
-          },
-          "name": {
-            "type": "string",
-            "example": "Classic Cotton T-Shirt"
-          },
+          "productId": { "type": "string", "example": "classic-tee" },
+          "name": { "type": "string", "example": "Classic Cotton T-Shirt" },
           "unitPriceCents": {
             "type": "integer",
             "minimum": 0,
             "description": "The product's *current* price, which checkout will charge. Integer minor units (cents).",
             "example": 1999
           },
-          "quantity": {
-            "type": "integer",
-            "minimum": 1,
-            "example": 3
-          },
+          "quantity": { "type": "integer", "minimum": 1, "example": 3 },
           "lineTotalCents": {
             "type": "integer",
             "minimum": 0,
@@ -346,10 +265,7 @@
             "example": 2
           }
         },
-        "required": [
-          "productId",
-          "quantity"
-        ],
+        "required": ["productId", "quantity"],
         "additionalProperties": false
       },
       "UpdateItemRequest": {
@@ -363,9 +279,7 @@
             "example": 2
           }
         },
-        "required": [
-          "quantity"
-        ],
+        "required": ["quantity"],
         "additionalProperties": false
       },
       "Order": {
@@ -387,24 +301,15 @@
             "format": "uuid",
             "example": "c3399e61-a426-421a-be7b-b77275e2f63b"
           },
-          "status": {
-            "type": "string",
-            "enum": [
-              "placed"
-            ]
-          },
+          "status": { "type": "string", "enum": ["placed"] },
           "currency": {
             "type": "string",
-            "enum": [
-              "USD"
-            ],
+            "enum": ["USD"],
             "description": "ISO-4217 currency of every amount in the response."
           },
           "items": {
             "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OrderItem"
-            },
+            "items": { "$ref": "#/components/schemas/OrderItem" },
             "description": "Immutable snapshot taken at checkout."
           },
           "subtotalCents": {
@@ -413,9 +318,7 @@
             "description": "Sum of line totals. Integer minor units (cents).",
             "example": 7950
           },
-          "discount": {
-            "$ref": "#/components/schemas/OrderDiscount"
-          },
+          "discount": { "$ref": "#/components/schemas/OrderDiscount" },
           "discountCents": {
             "type": "integer",
             "minimum": 0,
@@ -453,10 +356,7 @@
       "OrderItem": {
         "type": "object",
         "properties": {
-          "productId": {
-            "type": "string",
-            "example": "denim-jacket"
-          },
+          "productId": { "type": "string", "example": "denim-jacket" },
           "productName": {
             "type": "string",
             "description": "Product name at the time of purchase.",
@@ -468,11 +368,7 @@
             "description": "Price charged per unit at checkout. Integer minor units (cents).",
             "example": 7950
           },
-          "quantity": {
-            "type": "integer",
-            "minimum": 1,
-            "example": 1
-          },
+          "quantity": { "type": "integer", "minimum": 1, "example": 1 },
           "lineTotalCents": {
             "type": "integer",
             "minimum": 0,
@@ -490,15 +386,9 @@
         "additionalProperties": false
       },
       "OrderDiscount": {
-        "type": [
-          "object",
-          "null"
-        ],
+        "type": ["object", "null"],
         "properties": {
-          "couponCode": {
-            "type": "string",
-            "example": "SAVE10-ZSSZY7WF"
-          },
+          "couponCode": { "type": "string", "example": "SAVE10-ZSSZY7WF" },
           "percent": {
             "type": "integer",
             "minimum": 1,
@@ -512,11 +402,7 @@
             "example": 795
           }
         },
-        "required": [
-          "couponCode",
-          "percent",
-          "amountCents"
-        ],
+        "required": ["couponCode", "percent", "amountCents"],
         "additionalProperties": false,
         "description": "null when no coupon was used."
       },
@@ -536,23 +422,14 @@
       "Coupon": {
         "type": "object",
         "properties": {
-          "code": {
-            "type": "string",
-            "example": "SAVE10-ZSSZY7WF"
-          },
+          "code": { "type": "string", "example": "SAVE10-ZSSZY7WF" },
           "kind": {
             "type": "string",
-            "enum": [
-              "milestone",
-              "manual"
-            ],
+            "enum": ["milestone", "manual"],
             "description": "`milestone`: earned every n orders. `manual`: issued by an admin."
           },
           "milestone": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": ["integer", "null"],
             "minimum": 1,
             "description": "Order count (a multiple of n) that earned this coupon; null for manual coupons.",
             "example": 5
@@ -564,13 +441,7 @@
             "description": "x, snapshotted at generation.",
             "example": 10
           },
-          "status": {
-            "type": "string",
-            "enum": [
-              "available",
-              "redeemed"
-            ]
-          },
+          "status": { "type": "string", "enum": ["available", "redeemed"] },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -578,18 +449,12 @@
             "example": "2026-12-06T17:56:33.102Z"
           },
           "redeemedOrderId": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "format": "uuid",
             "example": "ff9d6ccc-d173-420c-a0ab-06ee637cfd95"
           },
           "redeemedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "format": "date-time",
             "description": "ISO-8601 UTC timestamp.",
             "example": "2026-12-06T17:56:33.102Z"
@@ -624,9 +489,7 @@
             "example": "WELCOME20"
           }
         },
-        "required": [
-          "discountPercent"
-        ],
+        "required": ["discountPercent"],
         "additionalProperties": false
       },
       "CouponList": {
@@ -634,14 +497,10 @@
         "properties": {
           "coupons": {
             "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Coupon"
-            }
+            "items": { "$ref": "#/components/schemas/Coupon" }
           }
         },
-        "required": [
-          "coupons"
-        ],
+        "required": ["coupons"],
         "additionalProperties": false
       },
       "OrderList": {
@@ -649,14 +508,10 @@
         "properties": {
           "orders": {
             "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Order"
-            }
+            "items": { "$ref": "#/components/schemas/Order" }
           }
         },
-        "required": [
-          "orders"
-        ],
+        "required": ["orders"],
         "additionalProperties": false
       },
       "UpdateProductRequest": {
@@ -690,31 +545,17 @@
           },
           "currency": {
             "type": "string",
-            "enum": [
-              "USD"
-            ],
+            "enum": ["USD"],
             "description": "ISO-4217 currency of every amount in the response."
           },
-          "totalOrders": {
-            "type": "integer",
-            "minimum": 0,
-            "example": 3
-          },
+          "totalOrders": { "type": "integer", "minimum": 0, "example": 3 },
           "products": {
             "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ProductSales"
-            }
+            "items": { "$ref": "#/components/schemas/ProductSales" }
           },
-          "revenue": {
-            "$ref": "#/components/schemas/Revenue"
-          },
-          "coupons": {
-            "$ref": "#/components/schemas/CouponCounts"
-          },
-          "rewards": {
-            "$ref": "#/components/schemas/RewardsStatus"
-          }
+          "revenue": { "$ref": "#/components/schemas/Revenue" },
+          "coupons": { "$ref": "#/components/schemas/CouponCounts" },
+          "rewards": { "$ref": "#/components/schemas/RewardsStatus" }
         },
         "required": [
           "generatedAt",
@@ -730,19 +571,9 @@
       "ProductSales": {
         "type": "object",
         "properties": {
-          "productId": {
-            "type": "string",
-            "example": "classic-tee"
-          },
-          "name": {
-            "type": "string",
-            "example": "Classic Cotton T-Shirt"
-          },
-          "quantitySold": {
-            "type": "integer",
-            "minimum": 0,
-            "example": 3
-          },
+          "productId": { "type": "string", "example": "classic-tee" },
+          "name": { "type": "string", "example": "Classic Cotton T-Shirt" },
+          "quantitySold": { "type": "integer", "minimum": 0, "example": 3 },
           "grossRevenueCents": {
             "type": "integer",
             "minimum": 0,
@@ -750,12 +581,7 @@
             "example": 5997
           }
         },
-        "required": [
-          "productId",
-          "name",
-          "quantitySold",
-          "grossRevenueCents"
-        ],
+        "required": ["productId", "name", "quantitySold", "grossRevenueCents"],
         "additionalProperties": false
       },
       "Revenue": {
@@ -780,31 +606,15 @@
             "example": 14402
           }
         },
-        "required": [
-          "grossCents",
-          "discountCents",
-          "netCents"
-        ],
+        "required": ["grossCents", "discountCents", "netCents"],
         "additionalProperties": false
       },
       "CouponCounts": {
         "type": "object",
         "properties": {
-          "generated": {
-            "type": "integer",
-            "minimum": 0,
-            "example": 1
-          },
-          "available": {
-            "type": "integer",
-            "minimum": 0,
-            "example": 0
-          },
-          "redeemed": {
-            "type": "integer",
-            "minimum": 0,
-            "example": 1
-          },
+          "generated": { "type": "integer", "minimum": 0, "example": 1 },
+          "available": { "type": "integer", "minimum": 0, "example": 0 },
+          "redeemed": { "type": "integer", "minimum": 0, "example": 1 },
           "byKind": {
             "type": "object",
             "properties": {
@@ -821,20 +631,12 @@
                 "example": 0
               }
             },
-            "required": [
-              "milestone",
-              "manual"
-            ],
+            "required": ["milestone", "manual"],
             "additionalProperties": false,
             "description": "How many of the generated coupons are of each kind."
           }
         },
-        "required": [
-          "generated",
-          "available",
-          "redeemed",
-          "byKind"
-        ],
+        "required": ["generated", "available", "redeemed", "byKind"],
         "additionalProperties": false
       },
       "RewardsStatus": {
@@ -853,20 +655,14 @@
             "description": "x: discount of newly generated coupons.",
             "example": 10
           },
-          "ordersPlaced": {
-            "type": "integer",
-            "minimum": 0,
-            "example": 7
-          },
+          "ordersPlaced": { "type": "integer", "minimum": 0, "example": 7 },
           "latestMilestone": {
             "type": "integer",
             "minimum": 0,
             "description": "floor(ordersPlaced / n) × n; 0 if none reached.",
             "example": 5
           },
-          "latestMilestoneRewarded": {
-            "type": "boolean"
-          },
+          "latestMilestoneRewarded": { "type": "boolean" },
           "eligibleForGeneration": {
             "type": "boolean",
             "description": "Whether POST /admin/coupons would generate a coupon now."
@@ -891,27 +687,21 @@
     },
     "parameters": {
       "CartId": {
-        "schema": {
-          "$ref": "#/components/schemas/CartId"
-        },
+        "schema": { "$ref": "#/components/schemas/CartId" },
         "required": true,
         "name": "cartId",
         "in": "path",
         "description": "Cart id (UUID)."
       },
       "ProductId": {
-        "schema": {
-          "$ref": "#/components/schemas/ProductId"
-        },
+        "schema": { "$ref": "#/components/schemas/ProductId" },
         "required": true,
         "name": "productId",
         "in": "path",
         "description": "Product id (slug)."
       },
       "OrderId": {
-        "schema": {
-          "$ref": "#/components/schemas/OrderId"
-        },
+        "schema": { "$ref": "#/components/schemas/OrderId" },
         "required": true,
         "name": "orderId",
         "in": "path",
@@ -923,18 +713,14 @@
     "/": {
       "get": {
         "operationId": "hello",
-        "tags": [
-          "Meta"
-        ],
+        "tags": ["Meta"],
         "summary": "Hello world",
         "responses": {
           "200": {
             "description": "Greeting.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Hello"
-                }
+                "schema": { "$ref": "#/components/schemas/Hello" }
               }
             }
           },
@@ -953,9 +739,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -965,18 +749,14 @@
     "/health": {
       "get": {
         "operationId": "getHealth",
-        "tags": [
-          "Meta"
-        ],
+        "tags": ["Meta"],
         "summary": "Liveness and database connectivity",
         "responses": {
           "200": {
             "description": "Service and database are reachable.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Health"
-                }
+                "schema": { "$ref": "#/components/schemas/Health" }
               }
             }
           },
@@ -995,9 +775,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -1007,9 +785,7 @@
     "/openapi.json": {
       "get": {
         "operationId": "getOpenApiDocument",
-        "tags": [
-          "Meta"
-        ],
+        "tags": ["Meta"],
         "summary": "This OpenAPI document",
         "description": "Interactive documentation is served at `/docs`.",
         "responses": {
@@ -1017,10 +793,7 @@
             "description": "OpenAPI 3.1 document.",
             "content": {
               "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": {}
-                }
+                "schema": { "type": "object", "additionalProperties": {} }
               }
             }
           },
@@ -1039,9 +812,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -1051,18 +822,14 @@
     "/products": {
       "get": {
         "operationId": "listProducts",
-        "tags": [
-          "Products"
-        ],
+        "tags": ["Products"],
         "summary": "List the catalogue",
         "responses": {
           "200": {
             "description": "All products, ordered by id.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProductList"
-                }
+                "schema": { "$ref": "#/components/schemas/ProductList" }
               }
             }
           },
@@ -1081,9 +848,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -1093,23 +858,15 @@
     "/products/{productId}": {
       "get": {
         "operationId": "getProduct",
-        "tags": [
-          "Products"
-        ],
+        "tags": ["Products"],
         "summary": "Get a product",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/ProductId"
-          }
-        ],
+        "parameters": [{ "$ref": "#/components/parameters/ProductId" }],
         "responses": {
           "200": {
             "description": "The product.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Product"
-                }
+                "schema": { "$ref": "#/components/schemas/Product" }
               }
             }
           },
@@ -1124,16 +881,12 @@
                       "error": {
                         "code": "PRODUCT_NOT_FOUND",
                         "message": "Product nope does not exist",
-                        "details": {
-                          "productId": "nope"
-                        }
+                        "details": { "productId": "nope" }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -1152,9 +905,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -1164,18 +915,14 @@
     "/carts": {
       "post": {
         "operationId": "createCart",
-        "tags": [
-          "Carts"
-        ],
+        "tags": ["Carts"],
         "summary": "Create an empty cart",
         "requestBody": {
           "description": "No fields; may be omitted.",
           "required": false,
           "content": {
             "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EmptyBody"
-              }
+              "schema": { "$ref": "#/components/schemas/EmptyBody" }
             }
           }
         },
@@ -1184,9 +931,7 @@
             "description": "The new, empty, open cart.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Cart"
-                }
+                "schema": { "$ref": "#/components/schemas/Cart" }
               }
             }
           },
@@ -1223,9 +968,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -1244,9 +987,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -1256,24 +997,16 @@
     "/carts/{cartId}": {
       "get": {
         "operationId": "getCart",
-        "tags": [
-          "Carts"
-        ],
+        "tags": ["Carts"],
         "summary": "View a cart",
         "description": "Prices are live: each line shows the product's current price, which is what checkout will charge. Carts do not reserve stock. `inStock: false` warns that a line can no longer be fulfilled. A checked-out cart shows its `orderId`.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/CartId"
-          }
-        ],
+        "parameters": [{ "$ref": "#/components/parameters/CartId" }],
         "responses": {
           "200": {
             "description": "The cart with line and subtotal amounts.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Cart"
-                }
+                "schema": { "$ref": "#/components/schemas/Cart" }
               }
             }
           },
@@ -1288,16 +1021,12 @@
                       "error": {
                         "code": "CART_NOT_FOUND",
                         "message": "Cart 0000 does not exist",
-                        "details": {
-                          "cartId": "0000"
-                        }
+                        "details": { "cartId": "0000" }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -1316,9 +1045,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -1328,24 +1055,16 @@
     "/carts/{cartId}/items": {
       "post": {
         "operationId": "addCartItem",
-        "tags": [
-          "Carts"
-        ],
+        "tags": ["Carts"],
         "summary": "Add a product to the cart",
         "description": "Adds a product that is not yet in the cart. Adding a product already present is rejected with `ITEM_ALREADY_IN_CART` rather than incremented, so a retried request cannot double the quantity. The quantity is checked against current stock (advisory; checkout re-validates).",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/CartId"
-          }
-        ],
+        "parameters": [{ "$ref": "#/components/parameters/CartId" }],
         "requestBody": {
           "description": "Product and quantity to add.",
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddItemRequest"
-              }
+              "schema": { "$ref": "#/components/schemas/AddItemRequest" }
             }
           }
         },
@@ -1354,9 +1073,7 @@
             "description": "The updated cart.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Cart"
-                }
+                "schema": { "$ref": "#/components/schemas/Cart" }
               }
             }
           },
@@ -1393,9 +1110,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -1410,9 +1125,7 @@
                       "error": {
                         "code": "CART_NOT_FOUND",
                         "message": "Cart 0000 does not exist",
-                        "details": {
-                          "cartId": "0000"
-                        }
+                        "details": { "cartId": "0000" }
                       }
                     }
                   },
@@ -1422,16 +1135,12 @@
                       "error": {
                         "code": "PRODUCT_NOT_FOUND",
                         "message": "Product nope does not exist",
-                        "details": {
-                          "productId": "nope"
-                        }
+                        "details": { "productId": "nope" }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -1446,10 +1155,7 @@
                       "error": {
                         "code": "ITEM_ALREADY_IN_CART",
                         "message": "classic-tee is already in the cart; update its quantity instead",
-                        "details": {
-                          "productId": "classic-tee",
-                          "quantity": 2
-                        }
+                        "details": { "productId": "classic-tee", "quantity": 2 }
                       }
                     }
                   },
@@ -1485,9 +1191,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -1506,9 +1210,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -1517,10 +1219,7 @@
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer",
-                  "example": 1
-                }
+                "schema": { "type": "integer", "example": 1 }
               }
             },
             "content": {
@@ -1532,16 +1231,12 @@
                       "error": {
                         "code": "SERVICE_BUSY",
                         "message": "The store is busy, please retry the request",
-                        "details": {
-                          "retryable": true
-                        }
+                        "details": { "retryable": true }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -1551,27 +1246,19 @@
     "/carts/{cartId}/items/{productId}": {
       "patch": {
         "operationId": "updateCartItem",
-        "tags": [
-          "Carts"
-        ],
+        "tags": ["Carts"],
         "summary": "Set a line's quantity",
         "description": "Sets (does not increment) the quantity, so the request is idempotent.",
         "parameters": [
-          {
-            "$ref": "#/components/parameters/CartId"
-          },
-          {
-            "$ref": "#/components/parameters/ProductId"
-          }
+          { "$ref": "#/components/parameters/CartId" },
+          { "$ref": "#/components/parameters/ProductId" }
         ],
         "requestBody": {
           "description": "New absolute quantity.",
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateItemRequest"
-              }
+              "schema": { "$ref": "#/components/schemas/UpdateItemRequest" }
             }
           }
         },
@@ -1580,9 +1267,7 @@
             "description": "The updated cart.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Cart"
-                }
+                "schema": { "$ref": "#/components/schemas/Cart" }
               }
             }
           },
@@ -1619,9 +1304,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -1636,9 +1319,7 @@
                       "error": {
                         "code": "CART_NOT_FOUND",
                         "message": "Cart 0000 does not exist",
-                        "details": {
-                          "cartId": "0000"
-                        }
+                        "details": { "cartId": "0000" }
                       }
                     }
                   },
@@ -1648,9 +1329,7 @@
                       "error": {
                         "code": "PRODUCT_NOT_FOUND",
                         "message": "Product nope does not exist",
-                        "details": {
-                          "productId": "nope"
-                        }
+                        "details": { "productId": "nope" }
                       }
                     }
                   },
@@ -1660,16 +1339,12 @@
                       "error": {
                         "code": "CART_ITEM_NOT_FOUND",
                         "message": "classic-tee is not in the cart",
-                        "details": {
-                          "productId": "classic-tee"
-                        }
+                        "details": { "productId": "classic-tee" }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -1710,9 +1385,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -1731,9 +1404,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -1742,10 +1413,7 @@
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer",
-                  "example": 1
-                }
+                "schema": { "type": "integer", "example": 1 }
               }
             },
             "content": {
@@ -1757,16 +1425,12 @@
                       "error": {
                         "code": "SERVICE_BUSY",
                         "message": "The store is busy, please retry the request",
-                        "details": {
-                          "retryable": true
-                        }
+                        "details": { "retryable": true }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -1774,26 +1438,18 @@
       },
       "delete": {
         "operationId": "removeCartItem",
-        "tags": [
-          "Carts"
-        ],
+        "tags": ["Carts"],
         "summary": "Remove a line",
         "parameters": [
-          {
-            "$ref": "#/components/parameters/CartId"
-          },
-          {
-            "$ref": "#/components/parameters/ProductId"
-          }
+          { "$ref": "#/components/parameters/CartId" },
+          { "$ref": "#/components/parameters/ProductId" }
         ],
         "responses": {
           "200": {
             "description": "The updated cart.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Cart"
-                }
+                "schema": { "$ref": "#/components/schemas/Cart" }
               }
             }
           },
@@ -1808,9 +1464,7 @@
                       "error": {
                         "code": "CART_NOT_FOUND",
                         "message": "Cart 0000 does not exist",
-                        "details": {
-                          "cartId": "0000"
-                        }
+                        "details": { "cartId": "0000" }
                       }
                     }
                   },
@@ -1820,16 +1474,12 @@
                       "error": {
                         "code": "CART_ITEM_NOT_FOUND",
                         "message": "classic-tee is not in the cart",
-                        "details": {
-                          "productId": "classic-tee"
-                        }
+                        "details": { "productId": "classic-tee" }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -1852,9 +1502,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -1873,9 +1521,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -1884,10 +1530,7 @@
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer",
-                  "example": 1
-                }
+                "schema": { "type": "integer", "example": 1 }
               }
             },
             "content": {
@@ -1899,16 +1542,12 @@
                       "error": {
                         "code": "SERVICE_BUSY",
                         "message": "The store is busy, please retry the request",
-                        "details": {
-                          "retryable": true
-                        }
+                        "details": { "retryable": true }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -1918,24 +1557,16 @@
     "/carts/{cartId}/checkout": {
       "post": {
         "operationId": "checkoutCart",
-        "tags": [
-          "Checkout"
-        ],
+        "tags": ["Checkout"],
         "summary": "Place the order (retry-safe)",
         "description": "Atomically validates the cart, prices it at **current** prices, applies an optional coupon, creates the order with an immutable line snapshot, decrements inventory, redeems the coupon and closes the cart. Either all of this happens or none of it does.\n\n**Idempotency: the cart is the key.**\n- First success → `201` with the new order.\n- Repeat with the same `couponCode` (or none again) → `200` with **the same order** and `Idempotent-Replayed: true`; nothing is created or charged again.\n- Repeat with a different `couponCode` → `409 CART_ALREADY_CHECKED_OUT`.\n- Repeat after a failure → evaluated again from scratch (failures have no side effects).\n\nValidation precedence: cart exists and is open → not empty → stock covers every line → coupon exists and is unused.\n\nDiscount = round_half_up(subtotal × percent / 100), capped at the subtotal. Totals are never negative.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/CartId"
-          }
-        ],
+        "parameters": [{ "$ref": "#/components/parameters/CartId" }],
         "requestBody": {
           "description": "Optional coupon. The body may be omitted.",
           "required": false,
           "content": {
             "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CheckoutRequest"
-              }
+              "schema": { "$ref": "#/components/schemas/CheckoutRequest" }
             }
           }
         },
@@ -1945,26 +1576,16 @@
             "headers": {
               "Location": {
                 "description": "URL of the order.",
-                "schema": {
-                  "type": "string"
-                }
+                "schema": { "type": "string" }
               },
               "Idempotent-Replayed": {
                 "description": "`true` when this response replays an earlier successful checkout of the same cart.",
-                "schema": {
-                  "type": "string",
-                  "enum": [
-                    "true",
-                    "false"
-                  ]
-                }
+                "schema": { "type": "string", "enum": ["true", "false"] }
               }
             },
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Order"
-                }
+                "schema": { "$ref": "#/components/schemas/Order" }
               }
             }
           },
@@ -1980,20 +1601,12 @@
               },
               "Idempotent-Replayed": {
                 "description": "`true` when this response replays an earlier successful checkout of the same cart.",
-                "schema": {
-                  "type": "string",
-                  "enum": [
-                    "true",
-                    "false"
-                  ]
-                }
+                "schema": { "type": "string", "enum": ["true", "false"] }
               }
             },
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Order"
-                }
+                "schema": { "$ref": "#/components/schemas/Order" }
               }
             }
           },
@@ -2030,9 +1643,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -2047,16 +1658,12 @@
                       "error": {
                         "code": "CART_NOT_FOUND",
                         "message": "Cart 0000 does not exist",
-                        "details": {
-                          "cartId": "0000"
-                        }
+                        "details": { "cartId": "0000" }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -2102,16 +1709,12 @@
                       "error": {
                         "code": "COUPON_ALREADY_REDEEMED",
                         "message": "Coupon SAVE10-ZSSZY7WF has already been redeemed",
-                        "details": {
-                          "couponCode": "SAVE10-ZSSZY7WF"
-                        }
+                        "details": { "couponCode": "SAVE10-ZSSZY7WF" }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -2126,9 +1729,7 @@
                       "error": {
                         "code": "CART_EMPTY",
                         "message": "Cannot check out an empty cart",
-                        "details": {
-                          "cartId": "0000"
-                        }
+                        "details": { "cartId": "0000" }
                       }
                     }
                   },
@@ -2138,16 +1739,12 @@
                       "error": {
                         "code": "COUPON_NOT_FOUND",
                         "message": "Coupon NOPE does not exist",
-                        "details": {
-                          "couponCode": "NOPE"
-                        }
+                        "details": { "couponCode": "NOPE" }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -2166,9 +1763,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -2177,10 +1772,7 @@
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer",
-                  "example": 1
-                }
+                "schema": { "type": "integer", "example": 1 }
               }
             },
             "content": {
@@ -2192,16 +1784,12 @@
                       "error": {
                         "code": "SERVICE_BUSY",
                         "message": "The store is busy, please retry the request",
-                        "details": {
-                          "retryable": true
-                        }
+                        "details": { "retryable": true }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -2211,24 +1799,16 @@
     "/orders/{orderId}": {
       "get": {
         "operationId": "getOrder",
-        "tags": [
-          "Orders"
-        ],
+        "tags": ["Orders"],
         "summary": "Get an order",
         "description": "Built entirely from the snapshot taken at checkout; later product changes never alter it.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/OrderId"
-          }
-        ],
+        "parameters": [{ "$ref": "#/components/parameters/OrderId" }],
         "responses": {
           "200": {
             "description": "The order.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Order"
-                }
+                "schema": { "$ref": "#/components/schemas/Order" }
               }
             }
           },
@@ -2243,16 +1823,12 @@
                       "error": {
                         "code": "ORDER_NOT_FOUND",
                         "message": "Order 0000 does not exist",
-                        "details": {
-                          "orderId": "0000"
-                        }
+                        "details": { "orderId": "0000" }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -2271,9 +1847,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -2283,9 +1857,7 @@
     "/admin/coupons": {
       "post": {
         "operationId": "generateCoupon",
-        "tags": [
-          "Admin"
-        ],
+        "tags": ["Admin"],
         "summary": "Generate the coupon for the latest milestone",
         "description": "**Administrative operation.** Authentication is out of scope for this exercise; in production this route sits behind admin auth.\n\nA milestone is reached every `n` successfully placed orders (all orders count). Only the **latest** reached milestone can be rewarded; older unrewarded milestones are forfeited. At most one coupon exists per milestone, even under concurrent requests. The coupon snapshots the configured discount `x`.",
         "x-administrative": true,
@@ -2294,9 +1866,7 @@
           "required": false,
           "content": {
             "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EmptyBody"
-              }
+              "schema": { "$ref": "#/components/schemas/EmptyBody" }
             }
           }
         },
@@ -2305,9 +1875,7 @@
             "description": "The generated coupon.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Coupon"
-                }
+                "schema": { "$ref": "#/components/schemas/Coupon" }
               }
             }
           },
@@ -2344,9 +1912,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -2385,9 +1951,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -2406,9 +1970,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -2417,10 +1979,7 @@
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer",
-                  "example": 1
-                }
+                "schema": { "type": "integer", "example": 1 }
               }
             },
             "content": {
@@ -2432,16 +1991,12 @@
                       "error": {
                         "code": "SERVICE_BUSY",
                         "message": "The store is busy, please retry the request",
-                        "details": {
-                          "retryable": true
-                        }
+                        "details": { "retryable": true }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -2449,9 +2004,7 @@
       },
       "get": {
         "operationId": "listCoupons",
-        "tags": [
-          "Admin"
-        ],
+        "tags": ["Admin"],
         "summary": "List coupons",
         "x-administrative": true,
         "description": "**Administrative operation.** Authentication is out of scope for this exercise; in production this route sits behind admin auth.\n\n",
@@ -2460,9 +2013,7 @@
             "description": "All coupons ordered by milestone.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CouponList"
-                }
+                "schema": { "$ref": "#/components/schemas/CouponList" }
               }
             }
           },
@@ -2481,9 +2032,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -2493,9 +2042,7 @@
     "/admin/coupons/manual": {
       "post": {
         "operationId": "createManualCoupon",
-        "tags": [
-          "Admin"
-        ],
+        "tags": ["Admin"],
         "summary": "Issue a coupon outside the milestone scheme",
         "description": "**Administrative operation.** Authentication is out of scope for this exercise; in production this route sits behind admin auth.\n\nCreates a single-use coupon at any time, with the percent off you choose and, optionally, your own code (case-insensitive; stored upper-case). Without a code, a random `SAVE{percent}-XXXXXXXX` code is generated. Manual coupons have `kind: manual` and `milestone: null`; they never count toward or against milestone rewards, and redeem at checkout exactly like milestone coupons. Retrying with the same custom code is safe (the retry gets `COUPON_CODE_TAKEN`); retrying without one creates another coupon.",
         "x-administrative": true,
@@ -2515,9 +2062,7 @@
             "description": "The new coupon.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Coupon"
-                }
+                "schema": { "$ref": "#/components/schemas/Coupon" }
               }
             }
           },
@@ -2554,9 +2099,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -2571,16 +2114,12 @@
                       "error": {
                         "code": "COUPON_CODE_TAKEN",
                         "message": "Coupon code WELCOME20 is already taken",
-                        "details": {
-                          "code": "WELCOME20"
-                        }
+                        "details": { "code": "WELCOME20" }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -2599,9 +2138,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -2610,10 +2147,7 @@
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer",
-                  "example": 1
-                }
+                "schema": { "type": "integer", "example": 1 }
               }
             },
             "content": {
@@ -2625,16 +2159,12 @@
                       "error": {
                         "code": "SERVICE_BUSY",
                         "message": "The store is busy, please retry the request",
-                        "details": {
-                          "retryable": true
-                        }
+                        "details": { "retryable": true }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -2644,9 +2174,7 @@
     "/admin/orders": {
       "get": {
         "operationId": "listOrders",
-        "tags": [
-          "Admin"
-        ],
+        "tags": ["Admin"],
         "summary": "List orders",
         "description": "**Administrative operation.** Authentication is out of scope for this exercise; in production this route sits behind admin auth.\n\nAll orders ordered by `orderNumber`. Unpaginated (exercise scope).",
         "x-administrative": true,
@@ -2655,9 +2183,7 @@
             "description": "All orders.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OrderList"
-                }
+                "schema": { "$ref": "#/components/schemas/OrderList" }
               }
             }
           },
@@ -2676,9 +2202,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -2688,25 +2212,17 @@
     "/admin/products/{productId}": {
       "patch": {
         "operationId": "updateProduct",
-        "tags": [
-          "Admin"
-        ],
+        "tags": ["Admin"],
         "summary": "Change price and/or inventory",
         "description": "**Administrative operation.** Authentication is out of scope for this exercise; in production this route sits behind admin auth.\n\nExisting orders are unaffected (they snapshot prices). Open carts show, and will be charged, the new price.",
         "x-administrative": true,
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/ProductId"
-          }
-        ],
+        "parameters": [{ "$ref": "#/components/parameters/ProductId" }],
         "requestBody": {
           "description": "Fields to change.",
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateProductRequest"
-              }
+              "schema": { "$ref": "#/components/schemas/UpdateProductRequest" }
             }
           }
         },
@@ -2715,9 +2231,7 @@
             "description": "The updated product.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Product"
-                }
+                "schema": { "$ref": "#/components/schemas/Product" }
               }
             }
           },
@@ -2754,9 +2268,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -2771,16 +2283,12 @@
                       "error": {
                         "code": "PRODUCT_NOT_FOUND",
                         "message": "Product nope does not exist",
-                        "details": {
-                          "productId": "nope"
-                        }
+                        "details": { "productId": "nope" }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -2799,9 +2307,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           },
@@ -2810,10 +2316,7 @@
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer",
-                  "example": 1
-                }
+                "schema": { "type": "integer", "example": 1 }
               }
             },
             "content": {
@@ -2825,16 +2328,12 @@
                       "error": {
                         "code": "SERVICE_BUSY",
                         "message": "The store is busy, please retry the request",
-                        "details": {
-                          "retryable": true
-                        }
+                        "details": { "retryable": true }
                       }
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }
@@ -2844,9 +2343,7 @@
     "/admin/report": {
       "get": {
         "operationId": "getSalesReport",
-        "tags": [
-          "Admin"
-        ],
+        "tags": ["Admin"],
         "summary": "Sales, discount and coupon summary",
         "description": "**Administrative operation.** Authentication is out of scope for this exercise; in production this route sits behind admin auth.\n\nRead-only: repeated requests never change state (a reachable milestone is reported, never auto-generated). Computed from one consistent snapshot and self-checked. Reconciles with the other endpoints:\n- `totalOrders` = number of orders in `GET /admin/orders`\n- `revenue.grossCents` = Σ order `subtotalCents` = Σ `products[].grossRevenueCents`\n- `revenue.discountCents` = Σ order `discountCents`; `revenue.netCents` = Σ order `totalCents` = gross − discounts\n- `products[].quantitySold` = Σ order line quantities for that product\n- `coupons.*` = counts of `GET /admin/coupons` by status",
         "x-administrative": true,
@@ -2855,9 +2352,7 @@
             "description": "The report.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SalesReport"
-                }
+                "schema": { "$ref": "#/components/schemas/SalesReport" }
               }
             }
           },
@@ -2876,9 +2371,7 @@
                     }
                   }
                 },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
               }
             }
           }

@@ -19,8 +19,8 @@ describe('OpenAPI document', () => {
     expect(doc.openapi).toBe('3.1.0');
   });
 
-  it('matches the committed docs/openapi.json (run `npm run openapi` after API changes)', () => {
-    expect(fs.readFileSync(OPENAPI_FILE, 'utf8')).toBe(renderOpenApi());
+  it('matches the committed docs/openapi.json (run `npm run openapi` after API changes)', async () => {
+    expect(fs.readFileSync(OPENAPI_FILE, 'utf8')).toBe(await renderOpenApi());
   });
 
   it('documents every operation with a unique operationId and an error response', () => {
@@ -61,7 +61,7 @@ describe('serving the specification', () => {
   it('serves the document at /openapi.json', async () => {
     const res = await request(ctx.app).get('/openapi.json');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual(JSON.parse(renderOpenApi()));
+    expect(res.body).toEqual(JSON.parse(await renderOpenApi()));
   });
 
   it('serves interactive documentation at /docs', async () => {
