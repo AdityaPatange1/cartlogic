@@ -1,63 +1,40 @@
+import type { z } from 'zod';
 import { AppError } from './errors.ts';
 
-/** Upper bound on a single cart line. Catches typos and keeps money arithmetic far from overflow. */
-export const MAX_LINE_QUANTITY = 1000;
+export { MAX_LINE_QUANTITY } from './api/requests.ts';
 
-type Body = Record<string, unknown>;
+function allowedFields(schema: z.ZodType): string[] | undefined {
+  const shape = (schema as { shape?: Record<string, unknown> }).shape;
+  return shape ? Object.keys(shape) : undefined;
+}
 
-function fail(field: string, message: string): never {
-  throw new AppError('VALIDATION_ERROR', message, { field });
+/** Translate the first Zod issue into the API's VALIDATION_ERROR contract. All issues go in `details.issues`. */
+function toValidationError(error: z.ZodError, schema: z.ZodType): AppError {
+  const issues = error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
+  const first = error.issues[0];
+
+  if (first?.code === 'unrecognized_keys') {
+    return new AppError('VALIDATION_ERROR', `Unknown field(s): ${first.keys.join(', ')}`, {
+      field: first.keys[0],
+      unknownFields: first.keys,
+      allowedFields: allowedFields(schema),
+      issues,
+    });
+  }
+  if (first?.code === 'invalid_type' && first.path.length === 0) {
+    return new AppError('VALIDATION_ERROR', 'Request body must be a JSON object', { field: null, issues });
+  }
+  const field = first && first.path.length > 0 ? first.path.join('.') : null;
+  return new AppError('VALIDATION_ERROR', first?.message ?? 'Invalid request body', { field, issues });
 }
 
 /**
- * Parse a JSON request body as an object that contains only `allowed` keys. Unknown keys are
- * rejected rather than ignored. A typo such as `coupon` instead of `couponCode` would otherwise be
- * dropped silently, and the customer would be charged full price.
+ * Validate a JSON request body against its Zod schema (the same schema that documents it in the
+ * OpenAPI spec) and return the parsed value. With `optional`, a missing body is treated as `{}`.
  */
-export function parseBody(body: unknown, allowed: readonly string[], { optional = false } = {}): Body {
-  if (body === undefined || body === null) {
-    if (optional) return {};
-    throw new AppError('VALIDATION_ERROR', 'Request body must be a JSON object', { field: null });
-  }
-  if (typeof body !== 'object' || Array.isArray(body)) {
-    throw new AppError('VALIDATION_ERROR', 'Request body must be a JSON object', { field: null });
-  }
-  const unknown = Object.keys(body).filter((k) => !allowed.includes(k));
-  if (unknown.length > 0) {
-    throw new AppError('VALIDATION_ERROR', `Unknown field(s): ${unknown.join(', ')}`, {
-      field: unknown[0],
-      unknownFields: unknown,
-      allowedFields: allowed,
-    });
-  }
-  return body as Body;
-}
-
-export function requireString(body: Body, field: string): string {
-  const value = body[field];
-  if (typeof value !== 'string' || value.trim() === '') fail(field, `${field} must be a non-empty string`);
-  return value.trim();
-}
-
-export function optionalString(body: Body, field: string): string | undefined {
-  if (body[field] === undefined || body[field] === null) return undefined;
-  return requireString(body, field);
-}
-
-/** A cart line quantity: a JSON integer in [1, MAX_LINE_QUANTITY]. Numeric strings are rejected. */
-export function requireQuantity(body: Body, field = 'quantity'): number {
-  const value = body[field];
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > MAX_LINE_QUANTITY) {
-    fail(field, `${field} must be an integer between 1 and ${MAX_LINE_QUANTITY}`);
-  }
-  return value;
-}
-
-export function optionalNonNegativeInt(body: Body, field: string): number | undefined {
-  const value = body[field];
-  if (value === undefined) return undefined;
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
-    fail(field, `${field} must be a non-negative integer`);
-  }
-  return value;
+export function parseBody<S extends z.ZodType>(schema: S, body: unknown, { optional = false } = {}): z.output<S> {
+  const input = body === undefined && optional ? {} : body;
+  const result = schema.safeParse(input);
+  if (!result.success) throw toValidationError(result.error, schema);
+  return result.data;
 }
