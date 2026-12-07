@@ -3,6 +3,7 @@ import swaggerUi from 'swagger-ui-express';
 import { validateResponses } from './api/contract.ts';
 import { openApiDocument } from './api/openapi.ts';
 import type { Config } from './config.ts';
+import { DatabaseBusyError } from './db/errors.ts';
 import type { DB } from './db/index.ts';
 import { AppError } from './errors.ts';
 import { adminRoutes } from './routes/admin.ts';
@@ -56,6 +57,8 @@ export function createApp({ db, config, validateResponses: checkContract = false
     let appError: AppError;
     if (err instanceof AppError) {
       appError = err;
+    } else if (err instanceof DatabaseBusyError) {
+      appError = new AppError('SERVICE_BUSY', 'The store is busy, please retry the request', { retryable: true });
     } else if ((err as HttpError).type === 'entity.parse.failed') {
       appError = new AppError('INVALID_JSON', 'Request body is not valid JSON');
     } else if ((err as HttpError).status === 413) {
