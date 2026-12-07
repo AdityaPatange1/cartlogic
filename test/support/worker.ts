@@ -1,9 +1,6 @@
 /**
- * Worker-thread entry used by the multi-connection concurrency tests. Each worker opens its *own*
- * SQLite connection to a shared database file, so the workers behave like separate application
- * instances. All of them wait on a shared barrier and are released together to maximise contention.
- *
- * This file runs as plain Node (native TypeScript type stripping), outside Vitest.
+ * Worker entry for the concurrency tests. Opens its own connection, waits at a shared barrier,
+ * then runs its task. Runs as plain Node, outside Vitest.
  */
 import { parentPort, workerData } from 'node:worker_threads';
 import { openDatabase } from '../../src/db/index.ts';
@@ -12,16 +9,13 @@ import { AppError } from '../../src/errors.ts';
 import { checkout } from '../../src/services/checkout.ts';
 import { generateCoupon } from '../../src/services/coupons.ts';
 
-/**
- * A unit of work for one worker: open the database, check out a cart, or generate a coupon.
- * Each variant carries what that action needs.
- */
+/** What a worker should do. */
 export type WorkerTask =
   | { action: 'open' }
   | { action: 'checkout'; cartId: string; couponCode?: string }
   | { action: 'generateCoupon'; nthOrder: number; discountPercent: number };
 
-/** What a worker reports back: the action's value, or the error code it failed with. */
+/** What a worker reports: the value, or the error code it hit. */
 export type WorkerResult = { ok: true; value: unknown } | { ok: false; code: string };
 
 const { dbPath, task, barrier } = workerData as { dbPath: string; task: WorkerTask; barrier: SharedArrayBuffer };

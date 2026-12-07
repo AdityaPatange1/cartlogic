@@ -1,7 +1,4 @@
-/**
- * Vitest configuration: Node environment, tests under test/, and V8 coverage of src/ (excluding
- * the process entrypoint).
- */
+/** Vitest: tests in `test/`, coverage of `src/`. */
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
