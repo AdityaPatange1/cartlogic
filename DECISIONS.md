@@ -300,8 +300,8 @@ contains the cost of the Postgres move discussed in §8.
 
 **Choice:** Option 3. The layers are routes → services → `DataStore` (`src/db/store.ts`) →
 repositories (`src/db/repositories/*.ts`) → better-sqlite3.
-- Repositories hold all SQL as statements prepared once, and return typed camelCase records
-  (`src/db/records.ts`), never rows.
+- Repositories hold all SQL as statements prepared once, and return typed camelCase domain
+  models (`src/models/`, see the next decision), never rows.
 - The race-critical writes are explicit repository operations that report whether they applied:
   `products.decrementInventory` and `coupons.claim`.
 - Services decide *what* must be atomic (`store.write(() => …)`, `store.read(() => …)`) and
@@ -309,7 +309,7 @@ repositories (`src/db/repositories/*.ts`) → better-sqlite3.
 - The driver layer raises its own `DatabaseBusyError`. The HTTP layer maps it to
   `503 SERVICE_BUSY`, so `src/db` doesn't depend on the API's error model.
 - `test/architecture.test.ts` enforces the rules: SQL only in `src/db`, services import only
-  the `DataStore` and record *types*, routes import only the `DataStore` type, and `src/db`
+  the `DataStore` *type* from `src/db`, routes import only the `DataStore` type, and `src/db`
   imports nothing from the layers above it.
 
 **Why:** Each business rule now reads as domain code. Checkout reads as "check stock, price,
@@ -326,6 +326,51 @@ than by convention.
   boundaries.
 - Transaction scope is still decided in the service layer. That's deliberate, because atomicity
   is a business requirement here, not a storage detail.
+
+### Decision: Documented domain models, one per file, separate from API views and table rows
+
+**Context:** The same concepts (product, cart, order, coupon) appear in three forms: database rows
+(snake_case columns), API responses (versioned by the OpenAPI contract), and the values the
+services reason about. The domain form originally lived in one `records.ts` beside the
+repositories, with short comments. The invariants that matter most (stock, single-use coupons,
+order snapshots, totals) were documented in DECISIONS.md and the schema, but not where a developer
+meets the type.
+
+**Options considered:**
+1. Reuse the API response types (`z.infer` of the OpenAPI schemas) as the domain types.
+2. Reuse the row shapes, as an ORM would generate them.
+3. Keep a separate set of domain models in their own folder, one per file, each documenting its
+   lifecycle and invariants.
+
+**Choice:** Option 3. `src/models/` holds Product, Cart (with its `CartStatus` lifecycle),
+CartLine, Order, OrderItem, Coupon, and the report read models ProductSales, OrderTotals and
+CouponCounts. There is one model per file, plus an `index.ts` that maps how they relate.
+- **Documentation:** each model documents its purpose, lifecycle and state transitions, every
+  field (meaning, units, constraints), the invariants it takes part in (I1–I8), where each is
+  enforced (service logic, conditional repository write, or schema constraint), its
+  relationships, and its persistence table.
+- **Type-only:** models are pure data contracts with no behaviour. Repositories return them,
+  services operate on them, and services map them to API views (`ProductView`, `CartView`, …).
+- **Enforced rules:** the architecture test requires models to be a type-only leaf, with exactly
+  one exported interface per file, no runtime code, no imports from other layers, and type-only
+  imports everywhere else.
+
+**Why:**
+- Option 1 would tie internal logic to the public contract, so every API change would ripple into
+  the services, and internal fields could leak into responses.
+- Option 2 would leak storage naming and structure (an order's items live in a separate table)
+  into business code.
+- Separate models let each layer change independently, and the mapping points are few and
+  explicit (repository row → model, service model → view).
+- Putting the invariant documentation on the types puts it where it's needed when changing code.
+
+**Consequences:**
+- There are three representations of each concept, with small mapping functions between them,
+  which is accepted in exchange for independence.
+- The API's product type was renamed `ProductView` to free the domain name. The OpenAPI component
+  is still `Product`.
+- Comments can drift from behaviour. They reference the enforcing code and constraints by name
+  so drift is easy to spot in review.
 
 ### Decision: Database constraints as a second line of defence
 
@@ -449,7 +494,9 @@ The full catalogue is in [`docs/API.md`](./docs/API.md#error-format) and
 - Database constraints for every core invariant. Concurrency-safe migrations.
 - Layered architecture: routes → services → `DataStore` → repositories → driver. No SQL in
   services, enforced by an architecture test.
-- 96 tests: unit (money), schema constraints, repositories, per-feature HTTP tests, report
+- Domain models in `src/models/`, one per file, each documenting its lifecycle, fields and
+  invariants. They are type-only, which the architecture test also enforces.
+- 98 tests: unit (money), schema constraints, repositories, per-feature HTTP tests, report
   reconciliation, concurrency and retry (HTTP and multi-connection), lock contention, OpenAPI
   (spec validity, staleness, routing, and contract-checker behaviour), and architecture rules.
   Every HTTP response in the suite is also checked against the OpenAPI contract.
