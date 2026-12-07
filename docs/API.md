@@ -2,6 +2,12 @@
 
 Base URL: `http://localhost:3000` by default. All request and response bodies are JSON.
 
+> **Machine-readable specification:** [`openapi.json`](./openapi.json) (OpenAPI 3.1), also served
+> at `GET /openapi.json`, with interactive Swagger UI at `GET /docs`. The spec is generated from
+> the code's Zod schemas and every response in the test suite is checked against it. If this
+> guide and the spec ever disagree, the spec wins. This guide adds the narrative: semantics,
+> retries and reconciliation.
+
 - **Money** is always an integer number of minor units (cents) in fields ending in `Cents`.
   The single currency is reported as `"currency": "USD"`.
 - **IDs**: products use readable slugs (`classic-tee`). Carts and orders use UUIDs. Coupon codes
@@ -36,7 +42,7 @@ and code-specific. Each code always maps to the same HTTP status:
 | Status | Code                          | Meaning |
 | ------ | ----------------------------- | ------- |
 | 400    | `INVALID_JSON`                | Body is not valid JSON |
-| 400    | `VALIDATION_ERROR`            | Body has the wrong shape, an invalid value or unknown fields. `details.field` names the field |
+| 400    | `VALIDATION_ERROR`            | Body has the wrong shape, an invalid value or unknown fields. `details.field` names the first offending field. `details.issues[]` lists every problem as `{ path, message }`. Unknown fields also carry `unknownFields` and `allowedFields` |
 | 404    | `NOT_FOUND`                   | Unknown route |
 | 404    | `PRODUCT_NOT_FOUND`           | Product id (path or body) does not exist |
 | 404    | `CART_NOT_FOUND`              | Cart id does not exist |
@@ -335,9 +341,11 @@ A mismatch is a 500 (a bug), never a silently wrong number.
 
 ---
 
-## Health
+## Meta
 
-| Method | Path      | Response |
-| ------ | --------- | -------- |
-| GET    | `/`       | `200 {"message":"Hello, World!"}` |
-| GET    | `/health` | `200 {"status":"ok","database":"ok"}` |
+| Method | Path            | Response |
+| ------ | --------------- | -------- |
+| GET    | `/`             | `200 {"message":"Hello, World!"}` |
+| GET    | `/health`       | `200 {"status":"ok","database":"ok"}` |
+| GET    | `/openapi.json` | `200` with the OpenAPI 3.1 document |
+| GET    | `/docs`         | `200` Swagger UI (HTML) |

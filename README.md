@@ -10,7 +10,8 @@ requests are **retried**, run **concurrently**, or **compete** for the same inve
 | Document | What it covers |
 | -------- | -------------- |
 | [`DECISIONS.md`](./DECISIONS.md) | Invariants, chosen semantics, design decisions, concurrency/idempotency strategy, money rules, deferrals, scaling, AI usage |
-| [`docs/API.md`](./docs/API.md) | Every endpoint: requests, responses, status codes, error codes |
+| [`docs/openapi.json`](./docs/openapi.json) | **OpenAPI 3.1 specification**, generated from the code's schemas. Live at `/openapi.json`, interactive at `/docs` |
+| [`docs/API.md`](./docs/API.md) | Narrative API guide: semantics, retries, reconciliation, examples |
 | [`scripts/demo.sh`](./scripts/demo.sh) | Executable walkthrough of the whole API against a running server |
 | [`PROBLEM_STATEMENT.md`](./PROBLEM_STATEMENT.md) | The original brief |
 
@@ -60,6 +61,8 @@ drives competing checkouts from worker threads, each with its own connection.
 | Database        | SQLite via `better-sqlite3`              | Embedded with no external service. Real ACID transactions and constraints. The synchronous API keeps transaction boundaries explicit |
 | Hot reload      | `node --watch src/server.ts`             | Runs the `.ts` sources directly and restarts on changes to any imported module |
 | Build           | `tsc` → `dist/`                          | Production runs plain compiled JavaScript. Relative `.ts` imports are rewritten to `.js` |
+| API contract    | Zod 4 + `@asteasolutions/zod-to-openapi` | One schema per body validates requests, types responses and generates the OpenAPI 3.1 spec |
+| API docs UI     | `swagger-ui-express`                     | Interactive documentation at `/docs` |
 | Tests           | Vitest + Supertest                       | Fast ESM-native runner. HTTP-level assertions without opening a port |
 
 ## Prerequisites
@@ -125,6 +128,7 @@ Numeric values must be positive integers. The process refuses to start if they a
 | `npm run build`         | Type-check and compile `src/` to `dist/` (cleans `dist/` first) |
 | `npm start`             | Start the compiled server (`dist/server.js`). Run `npm run build` first |
 | `npm run typecheck`     | Type-check sources and tests without emitting |
+| `npm run openapi`       | Regenerate `docs/openapi.json` from the schemas. Tests fail if it is stale |
 | `npm test`              | Run the full test suite once |
 | `npm run test:watch`    | Run Vitest in watch mode |
 | `npm run test:coverage` | Run tests with a V8 coverage report (`coverage/`) |
@@ -140,7 +144,13 @@ Numeric values must be positive integers. The process refuses to start if they a
 │   ├── config.ts           # Typed environment parsing and validation (n, x, port, db path)
 │   ├── errors.ts           # Error codes → HTTP status, AppError, invariant()
 │   ├── money.ts            # Integer-cent arithmetic, half-up percentage discount
-│   ├── validation.ts       # Strict request body parsing (rejects unknown fields)
+│   ├── validation.ts       # parseBody(): Zod issue → VALIDATION_ERROR contract
+│   ├── api/
+│   │   ├── zod.ts          # Zod instance with .openapi() metadata support
+│   │   ├── requests.ts     # Strict request body schemas (validation + spec)
+│   │   ├── responses.ts    # Strict response schemas; service types are z.infer of these
+│   │   ├── openapi.ts      # Operation registry → OpenAPI 3.1 document
+│   │   └── contract.ts     # Test-time check of every response against its operation
 │   ├── db/
 │   │   ├── index.ts        # openDatabase(): pragmas (WAL, FKs, busy timeout) + migrations
 │   │   ├── migrate.ts      # Ordered, concurrency-safe SQL migration runner
@@ -164,9 +174,14 @@ Numeric values must be positive integers. The process refuses to start if they a
 │   ├── concurrency.test.ts      # Races, retries, multi-connection contention, lock timeouts
 │   ├── checkout.test.ts, coupons.test.ts, carts.test.ts, products.test.ts, report.test.ts
 │   ├── schema.test.ts           # Database constraints reject invariant violations
+│   ├── openapi.test.ts          # Spec validity, staleness, routing, contract-checker behaviour
 │   ├── money.test.ts, migrate.test.ts, app.test.ts
-├── docs/API.md                  # API reference
-├── scripts/demo.sh              # Executable API walkthrough
+├── docs/
+│   ├── openapi.json             # Generated OpenAPI 3.1 spec (npm run openapi)
+│   └── API.md                   # Narrative API guide
+├── scripts/
+│   ├── demo.sh                  # Executable API walkthrough
+│   └── generate-openapi.ts      # Writes docs/openapi.json
 ├── DECISIONS.md
 ├── dist/                   # Compiled output (git-ignored)
 ├── tsconfig.json           # Strict type-check config (src + test, no emit)
@@ -235,10 +250,25 @@ npm test
   - *Lock timeout:* a held write lock produces a retryable `503 SERVICE_BUSY`.
 - `test/schema.test.ts` proves the database itself rejects invariant-violating writes, and
   `test/report.test.ts` reconciles the report against the order and coupon listings.
+- **Every HTTP response in the suite is contract-checked.** `buildTestApp()` enables a middleware
+  that validates each JSON response against its OpenAPI operation: the status must be documented,
+  the body must match the strict schema, and an error code must be one the operation documents.
+  A violation turns the response into a 500 and fails the test. `test/openapi.test.ts` proves the
+  checker catches each kind of drift, validates the spec against the OpenAPI 3.1 schema, and fails
+  if `docs/openapi.json` is stale.
 
 ## API
 
-Full reference with request and response bodies and every error case: **[`docs/API.md`](./docs/API.md)**.
+- **OpenAPI 3.1 spec:** [`docs/openapi.json`](./docs/openapi.json), also served live at
+  `GET /openapi.json`. Import it into Postman or Insomnia, or generate a client from it.
+- **Interactive docs:** open <http://localhost:3000/docs> while the server runs (Swagger UI, with
+  try-it-out).
+- **Narrative guide:** [`docs/API.md`](./docs/API.md) explains semantics, retries and report
+  reconciliation, with examples.
+
+The spec is generated from the same Zod schemas that validate requests and type responses, and the
+test suite checks every response against it, so it cannot silently drift from the code. After
+changing an endpoint, run `npm run openapi` and commit `docs/openapi.json`.
 
 | Method | Path | Description | Success |
 | ------ | ---- | ----------- | ------- |
@@ -257,6 +287,8 @@ Full reference with request and response bodies and every error case: **[`docs/A
 | PATCH  | `/admin/products/:productId` | **Admin:** change price and/or inventory | 200 |
 | GET    | `/admin/report` | **Admin:** read-only sales, discount and coupon summary | 200 |
 | GET    | `/health` | Liveness + database connectivity | 200 |
+| GET    | `/openapi.json` | The OpenAPI 3.1 document | 200 |
+| GET    | `/docs` | Swagger UI (HTML) | 200 |
 
 All `/admin/*` routes are administrative. Authentication is out of scope for this exercise.
 

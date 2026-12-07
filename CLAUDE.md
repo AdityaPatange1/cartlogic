@@ -24,6 +24,7 @@ solution over broad feature coverage, and record what was deferred in `DECISIONS
 npm install            # install deps (builds better-sqlite3 natively)
 npm run dev            # run src/*.ts directly with hot reload (node --watch + native type stripping)
 npm run typecheck      # tsc --noEmit over src, test and vitest config
+npm run openapi        # regenerate docs/openapi.json (tests fail if it is stale)
 npm run build          # tsc -p tsconfig.build.json → dist/
 npm start              # run compiled dist/server.js
 npm test               # run the test suite once
@@ -51,7 +52,13 @@ src/
   config.ts         # typed env parsing and validation
   errors.ts         # ERROR_STATUS (code → HTTP status), AppError, invariant()
   money.ts          # integer-cent helpers, half-up percentDiscount
-  validation.ts     # strict body parsing (unknown fields rejected)
+  validation.ts     # parseBody(schema, body): Zod issue → VALIDATION_ERROR contract
+  api/
+    zod.ts          # the Zod instance with .openapi(); always import z from here
+    requests.ts     # strict request body schemas (validate + document)
+    responses.ts    # strict response schemas; service view types are z.infer of these
+    openapi.ts      # operation registry → OpenAPI 3.1 document (OPERATIONS for the contract checker)
+    contract.ts     # validates every JSON response against its operation (enabled in tests)
   db/
     index.ts        # openDatabase(path): busy timeout, WAL (with retry), FKs, migrations
     migrate.ts      # applies migrations/NNN_name.sql, one BEGIN IMMEDIATE tx each, race-safe
@@ -63,7 +70,8 @@ test/
   helpers.ts        # buildTestApp(couponOverrides): app on a fresh :memory: database
   support/          # worker-thread harness: separate connections released from a barrier
   *.test.ts
-docs/API.md         # endpoint reference (keep in sync with routes)
+docs/openapi.json   # generated OpenAPI 3.1 spec (npm run openapi); test fails if stale
+docs/API.md         # narrative API guide (semantics, retries, reconciliation)
 scripts/demo.sh     # executable API walkthrough
 DECISIONS.md        # design decisions (update when semantics change)
 ```
@@ -71,7 +79,26 @@ DECISIONS.md        # design decisions (update when semantics change)
 Keep the app factory free of side effects so tests can build isolated instances. Domain logic
 lives in `src/services/`. Each service takes a `db` handle and owns its transaction via
 `writeTransaction`. Route handlers stay thin: parse and validate, call the service, respond.
-Throw `AppError` for client-facing failures, and add new codes to `ERROR_STATUS` and `docs/API.md`.
+Throw `AppError` for client-facing failures. New codes go in `ERROR_STATUS`, in `ERROR_DOCS`
+(`src/api/openapi.ts`, which the compiler enforces), and in `docs/API.md`.
+
+## API contract (OpenAPI)
+
+The OpenAPI document is generated from Zod schemas, and every response in the test suite is
+checked against it. To add or change an endpoint:
+
+1. Define or adjust the request schema in `src/api/requests.ts` (`z.strictObject`) and parse the
+   body with `parseBody(Schema, req.body)` in the route.
+2. Define or adjust the response schema in `src/api/responses.ts` (strict), and type the service
+   result as `z.infer` of it.
+3. Register the operation in `src/api/openapi.ts` with `operation({...})`: operationId, tags,
+   params, body, success responses (and headers), and **every error code it can return**.
+   Mark admin routes with `admin: true`.
+4. Run `npm run openapi` and commit `docs/openapi.json`. Update `docs/API.md` if semantics changed.
+
+If a test returns an undocumented status, an off-schema body or an undocumented error code, the
+contract checker turns it into a 500 naming the violation. Fix the spec or the code. Never
+loosen the checker.
 
 ## Chosen semantics (do not change without updating DECISIONS.md)
 
