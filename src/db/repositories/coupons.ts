@@ -5,7 +5,7 @@ import type { DB } from '../index.ts';
 import type { Coupon } from '../../models/index.ts';
 
 /** Columns mapped onto the Coupon model. */
-const COLUMNS = `code, milestone, discount_percent AS discountPercent, created_at AS createdAt,
+const COLUMNS = `code, kind, milestone, discount_percent AS discountPercent, created_at AS createdAt,
   redeemed_order_id AS redeemedOrderId, redeemed_at AS redeemedAt`;
 
 /**
@@ -16,10 +16,11 @@ const COLUMNS = `code, milestone, discount_percent AS discountPercent, created_a
  */
 export function couponRepository(db: DB) {
   const findByCode = db.prepare(`SELECT ${COLUMNS} FROM coupons WHERE code = ?`);
-  const list = db.prepare(`SELECT ${COLUMNS} FROM coupons ORDER BY milestone`);
+  const list = db.prepare(`SELECT ${COLUMNS} FROM coupons ORDER BY created_at, code`);
   const firstAtOrAfter = db.prepare('SELECT code FROM coupons WHERE milestone >= ? ORDER BY milestone LIMIT 1').pluck();
   const insert = db.prepare(
-    'INSERT INTO coupons (code, milestone, discount_percent, created_at) VALUES (@code, @milestone, @discountPercent, @createdAt)',
+    `INSERT INTO coupons (code, kind, milestone, discount_percent, created_at)
+     VALUES (@code, @kind, @milestone, @discountPercent, @createdAt)`,
   );
   const claim = db.prepare(
     'UPDATE coupons SET redeemed_order_id = @orderId, redeemed_at = @now WHERE code = @code AND redeemed_order_id IS NULL',
@@ -37,12 +38,12 @@ export function couponRepository(db: DB) {
     /**
      * All coupons.
      *
-     * @returns Coupons ordered by milestone.
+     * @returns Coupons, oldest first.
      */
     list: (): Coupon[] => list.all() as Coupon[],
 
     /**
-     * The first coupon issued for this milestone or a later one.
+     * The first coupon issued for this milestone or a later one. Manual coupons never match.
      *
      * @param milestone - Order-count milestone.
      * @returns Its code, or undefined if none.
@@ -55,7 +56,7 @@ export function couponRepository(db: DB) {
      *
      * @param coupon - The coupon's generation fields.
      */
-    insert(coupon: Pick<Coupon, 'code' | 'milestone' | 'discountPercent' | 'createdAt'>): void {
+    insert(coupon: Pick<Coupon, 'code' | 'kind' | 'milestone' | 'discountPercent' | 'createdAt'>): void {
       insert.run(coupon);
     },
 

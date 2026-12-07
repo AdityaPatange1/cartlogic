@@ -153,7 +153,14 @@ export const OrderListSchema = z.strictObject({ orders: z.array(OrderSchema) }).
 export const CouponSchema = z
   .strictObject({
     code: z.string().openapi({ example: 'SAVE10-ZSSZY7WF' }),
-    milestone: z.int().min(1).openapi({ description: 'Order count (a multiple of n) that earned this coupon.', example: 5 }),
+    kind: z.enum(['milestone', 'manual']).openapi({
+      description: '`milestone`: earned every n orders. `manual`: issued by an admin.',
+    }),
+    milestone: z
+      .int()
+      .min(1)
+      .nullable()
+      .openapi({ description: 'Order count (a multiple of n) that earned this coupon; null for manual coupons.', example: 5 }),
     discountPercent: z.int().min(1).max(100).openapi({ description: 'x, snapshotted at generation.', example: 10 }),
     status: z.enum(['available', 'redeemed']),
     createdAt: Timestamp,

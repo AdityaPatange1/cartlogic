@@ -11,7 +11,7 @@
  */
 export type { CartStatus, Cart } from './cart.ts';
 export type { CartLine } from './cart-line.ts';
-export type { Coupon } from './coupon.ts';
+export type { Coupon, CouponKind } from './coupon.ts';
 export type { CouponCounts } from './coupon-counts.ts';
 export type { Order } from './order.ts';
 export type { OrderItem } from './order-item.ts';

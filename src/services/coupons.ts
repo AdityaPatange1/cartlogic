@@ -48,6 +48,7 @@ function generateCode(discountPercent: number): string {
 export function toCouponView(coupon: Coupon): CouponView {
   return {
     code: coupon.code,
+    kind: coupon.kind,
     milestone: coupon.milestone,
     discountPercent: coupon.discountPercent,
     status: coupon.redeemedOrderId === null ? 'available' : 'redeemed',
@@ -123,6 +124,7 @@ export function generateCoupon(store: DataStore, config: CouponConfig): CouponVi
 
     const coupon: Coupon = {
       code: generateCode(config.discountPercent),
+      kind: 'milestone',
       milestone: status.latestMilestone,
       discountPercent: config.discountPercent,
       createdAt: new Date().toISOString(),

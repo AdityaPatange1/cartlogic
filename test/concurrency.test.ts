@@ -191,7 +191,8 @@ describe('concurrent checkouts across separate database connections', () => {
     expect(results.every((r) => r.ok)).toBe(true);
     const fresh = new Database(freshPath, { readonly: true });
     expect(fresh.prepare('SELECT COUNT(*) FROM products').pluck().get()).toBe(6);
-    expect(fresh.prepare('SELECT COUNT(*) FROM schema_migrations').pluck().get()).toBe(2);
+    const migrationFiles = fs.readdirSync(path.resolve(import.meta.dirname, '../migrations')).filter((f) => f.endsWith('.sql'));
+    expect(fresh.prepare('SELECT COUNT(*) FROM schema_migrations').pluck().get()).toBe(migrationFiles.length);
     fresh.close();
   });
 });

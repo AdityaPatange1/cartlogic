@@ -539,10 +539,21 @@
             "type": "string",
             "example": "SAVE10-ZSSZY7WF"
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "milestone",
+              "manual"
+            ],
+            "description": "`milestone`: earned every n orders. `manual`: issued by an admin."
+          },
           "milestone": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 1,
-            "description": "Order count (a multiple of n) that earned this coupon.",
+            "description": "Order count (a multiple of n) that earned this coupon; null for manual coupons.",
             "example": 5
           },
           "discountPercent": {
@@ -585,6 +596,7 @@
         },
         "required": [
           "code",
+          "kind",
           "milestone",
           "discountPercent",
           "status",

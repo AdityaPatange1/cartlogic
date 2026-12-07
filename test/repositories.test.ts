@@ -59,7 +59,7 @@ describe('data store repositories', () => {
 
   it('claims a coupon at most once', () => {
     store.carts.insert({ id: 'c1', status: 'open', createdAt: now, updatedAt: now });
-    store.coupons.insert({ code: 'C1', milestone: 5, discountPercent: 10, createdAt: now });
+    store.coupons.insert({ code: 'C1', kind: 'milestone', milestone: 5, discountPercent: 10, createdAt: now });
     store.orders.insert(order({ couponCode: 'C1', discountPercent: 10, discountCents: 400, totalCents: 3598 }));
 
     expect(store.coupons.claim('C1', 'o1', now)).toBe(true);

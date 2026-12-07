@@ -38,15 +38,15 @@ describe('schema constraints', () => {
   });
 
   it('rejects a coupon being used by two orders', () => {
-    db.exec(`INSERT INTO coupons (code, milestone, discount_percent, created_at) VALUES ('C1', 5, 10, '${now}')`);
+    db.exec(`INSERT INTO coupons (code, kind, milestone, discount_percent, created_at) VALUES ('C1', 'milestone', 5, 10, '${now}')`);
     insertOrder('o1', 1, 'c1', ", 'C1', 10");
     expect(() => insertOrder('o2', 2, 'c2', ", 'C1', 10")).toThrow(/UNIQUE/);
   });
 
   it('rejects two coupons for the same milestone', () => {
-    db.exec(`INSERT INTO coupons (code, milestone, discount_percent, created_at) VALUES ('C1', 5, 10, '${now}')`);
+    db.exec(`INSERT INTO coupons (code, kind, milestone, discount_percent, created_at) VALUES ('C1', 'milestone', 5, 10, '${now}')`);
     expect(() =>
-      db.exec(`INSERT INTO coupons (code, milestone, discount_percent, created_at) VALUES ('C2', 5, 10, '${now}')`),
+      db.exec(`INSERT INTO coupons (code, kind, milestone, discount_percent, created_at) VALUES ('C2', 'milestone', 5, 10, '${now}')`),
     ).toThrow(/UNIQUE/);
   });
 
@@ -57,12 +57,26 @@ describe('schema constraints', () => {
          VALUES ('o1', 1, 'c1', 1000, 0, 999, '${now}')`,
       ),
     ).toThrow(/CHECK/);
-    db.exec(`INSERT INTO coupons (code, milestone, discount_percent, created_at) VALUES ('C1', 5, 10, '${now}')`);
+    db.exec(`INSERT INTO coupons (code, kind, milestone, discount_percent, created_at) VALUES ('C1', 'milestone', 5, 10, '${now}')`);
     expect(() =>
       db.exec(
         `INSERT INTO orders (id, order_number, cart_id, subtotal_cents, discount_cents, total_cents, created_at, coupon_code, discount_percent)
          VALUES ('o1', 1, 'c1', 1000, 1500, -500, '${now}', 'C1', 10)`,
       ),
     ).toThrow(/CHECK/);
+  });
+
+  it('requires a milestone on milestone coupons and forbids one on manual coupons', () => {
+    const insert = (code: string, kind: string, milestone: number | null) =>
+      db
+        .prepare('INSERT INTO coupons (code, kind, milestone, discount_percent, created_at) VALUES (?, ?, ?, 10, ?)')
+        .run(code, kind, milestone, now);
+
+    expect(() => insert('A', 'milestone', null)).toThrow(/CHECK/);
+    expect(() => insert('B', 'manual', 5)).toThrow(/CHECK/);
+    expect(() => insert('C', 'gift', null)).toThrow(/CHECK/);
+    insert('M1', 'manual', null);
+    insert('M2', 'manual', null); // many manual coupons may share a NULL milestone
+    expect(db.prepare("SELECT COUNT(*) FROM coupons WHERE kind = 'manual'").pluck().get()).toBe(2);
   });
 });
