@@ -77,6 +77,13 @@ call POST "/carts/$CART5/items" '{"productId":"limited-edition-print","quantity"
 call PATCH /admin/products/limited-edition-print '{"inventory":1}'
 call POST "/carts/$CART5/checkout"
 
+step "Manual coupon with a custom code (201), the same code again (409), then redeem it"
+call POST /admin/coupons/manual '{"discountPercent":20,"code":"welcome20"}'
+call POST /admin/coupons/manual '{"discountPercent":30,"code":"WELCOME20"}'
+CART6=$(new_cart)
+call POST "/carts/$CART6/items" '{"productId":"canvas-sneakers","quantity":1}' >/dev/null
+call POST "/carts/$CART6/checkout" '{"couponCode":"Welcome20"}'
+
 step "Order snapshot and admin report"
 ORDER=$(curl -sS "$BASE_URL/carts/$CART3" | field orderId)
 call GET "/orders/$ORDER"

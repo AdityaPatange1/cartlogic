@@ -50,7 +50,8 @@ See `.env.example`.
 See `CLAUDE.md` → "Chosen semantics" and `DECISIONS.md`. In short: charge the current price at
 checkout, no stock reservation, duplicate adds are 409, the cart is the checkout idempotency key,
 there is no payment step, every order counts toward milestones, and only the latest milestone can
-be rewarded.
+be rewarded. Admins can also issue manual coupons (`POST /admin/coupons/manual`): the percent
+is required, the code is optional, and they never affect milestones.
 
 ## Rules
 

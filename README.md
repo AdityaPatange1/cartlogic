@@ -24,7 +24,7 @@ requests are **retried**, run **concurrently**, or **compete** for the same inve
 - **Coupons are single-use and never lost.** Redemption is claimed inside the checkout transaction,
   so a failed checkout rolls it back. Concurrent redeemers: exactly one wins.
 - **One coupon per milestone.** Every *n*th order unlocks a coupon for the latest milestone, generated
-  on admin request.
+  on admin request. Admins can also issue manual coupons at any time, which never affect milestones.
 - **Exact money.** Integer cents with half-up rounding. Totals can never go negative.
 - **Explainable orders.** Line items are snapshotted at checkout. Later product changes never alter an order.
 - **Reconciling, read-only report.** Computed from one consistent snapshot and self-checked.
@@ -319,6 +319,7 @@ changing an endpoint, run `npm run openapi` and commit `docs/openapi.json`.
 | POST   | `/carts/:cartId/checkout` | Place the order, optional `{ couponCode }`. Retry-safe | 201 (200 on replay) |
 | GET    | `/orders/:orderId` | Order snapshot | 200 |
 | POST   | `/admin/coupons` | **Admin:** generate the coupon for the latest unrewarded milestone | 201 |
+| POST   | `/admin/coupons/manual` | **Admin:** issue a coupon anytime, with a chosen percent and optional custom code | 201 |
 | GET    | `/admin/coupons` | **Admin:** list coupons and their status | 200 |
 | GET    | `/admin/orders` | **Admin:** list orders | 200 |
 | PATCH  | `/admin/products/:productId` | **Admin:** change price and/or inventory | 200 |

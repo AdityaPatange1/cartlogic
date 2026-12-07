@@ -52,6 +52,7 @@ and code-specific. Each code always maps to the same HTTP status:
 | 409    | `CART_ALREADY_CHECKED_OUT`    | Cart is closed. `details.orderId` points to its order |
 | 409    | `INSUFFICIENT_INVENTORY`      | Requested quantity exceeds current stock. `details.items[]` lists each shortfall |
 | 409    | `COUPON_ALREADY_REDEEMED`     | Coupon was already used by another order |
+| 409    | `COUPON_CODE_TAKEN`           | A manual coupon's custom code is already in use. `details.code` names it |
 | 409    | `MILESTONE_NOT_REACHED`       | No order milestone reached yet, so no coupon can be generated |
 | 409    | `MILESTONE_ALREADY_REWARDED`  | The latest milestone already has a coupon |
 | 422    | `CART_EMPTY`                  | Checkout of a cart with no items |
@@ -258,6 +259,7 @@ No body. `201 Created`:
 ```json
 {
   "code": "SAVE10-ZSSZY7WF",
+  "kind": "milestone",
   "milestone": 2,
   "discountPercent": 10,
   "status": "available",
@@ -274,9 +276,49 @@ No body. `201 Created`:
 
 Concurrent generation requests produce exactly one coupon per milestone.
 
+### `POST /admin/coupons/manual`
+
+Issues a coupon at any time, outside the milestone scheme: a promotion, an apology, a test code.
+
+```json
+{ "discountPercent": 20, "code": "WELCOME20" }
+```
+
+- `discountPercent` is required: an integer from 1 to 100.
+- `code` is optional. It's 3–32 letters, digits or hyphens, starting with a letter or digit,
+  case-insensitive and stored upper-case. Omit it to get a random `SAVE{percent}-XXXXXXXX` code.
+
+`201 Created`:
+
+```json
+{
+  "code": "WELCOME20",
+  "kind": "manual",
+  "milestone": null,
+  "discountPercent": 20,
+  "status": "available",
+  "createdAt": "2026-12-07T10:15:00.000Z",
+  "redeemedOrderId": null,
+  "redeemedAt": null
+}
+```
+
+A manual coupon redeems at checkout exactly like a milestone coupon: single use, case-insensitive,
+and never consumed by a failed checkout. It never counts toward or against milestone rewards, so
+`POST /admin/coupons` behaves exactly as if it didn't exist.
+
+| Status | Code | When |
+| ------ | ---- | ---- |
+| 400 | `VALIDATION_ERROR` | Missing or invalid `discountPercent`, a malformed `code`, or unknown fields |
+| 409 | `COUPON_CODE_TAKEN` | Another coupon (of either kind) already uses this code |
+
+Retries: with a custom code, a retry gets `COUPON_CODE_TAKEN` and creates nothing. Without one,
+each call creates a new coupon, so send a code if your client may retry.
+
 ### `GET /admin/coupons`
 
-`200 OK`, `{ "coupons": [ <coupon>, ... ] }` ordered by milestone. `status` is `available` or `redeemed`.
+`200 OK`, `{ "coupons": [ <coupon>, ... ] }`, oldest first. `kind` is `milestone` or `manual`;
+`milestone` is null for manual coupons. `status` is `available` or `redeemed`.
 
 ### `GET /admin/orders`
 
@@ -312,7 +354,7 @@ never auto-generated.
     { "productId": "wool-beanie", "name": "Wool Beanie", "quantitySold": 1, "grossRevenueCents": 1250 }
   ],
   "revenue": { "grossCents": 15197, "discountCents": 795, "netCents": 14402 },
-  "coupons": { "generated": 1, "available": 0, "redeemed": 1 },
+  "coupons": { "generated": 1, "available": 0, "redeemed": 1, "byKind": { "milestone": 1, "manual": 0 } },
   "rewards": {
     "nthOrder": 2,
     "discountPercent": 10,
@@ -334,7 +376,8 @@ How it reconciles with the rest of the API:
 - `revenue.discountCents` = Σ order `discountCents`
 - `revenue.netCents` = Σ order `totalCents` = gross − discounts
 - `products[].quantitySold` = Σ order line `quantity` for that product
-- `coupons.*` = counts of `GET /admin/coupons` by `status`
+- `coupons.generated/available/redeemed` = counts of `GET /admin/coupons` by `status` (both kinds)
+- `coupons.byKind.*` = counts of `GET /admin/coupons` by `kind`
 
 The report computes these from one consistent database snapshot and checks the identities itself.
 A mismatch is a 500 (a bug), never a silently wrong number.

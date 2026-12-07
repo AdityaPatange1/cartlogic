@@ -155,6 +155,10 @@ loosen the checker.
 - Milestones count **every** placed order. `POST /admin/coupons` rewards only the **latest**
   reached milestone (`floor(orders / n) * n`). Older unrewarded milestones are forfeited. Coupons
   snapshot `x`, are bearer codes, single-use, have no expiry, and allow one per order.
+- `POST /admin/coupons/manual` issues `kind: manual` coupons (no milestone) at any time. The admin
+  must give `discountPercent` (no default), and may give a custom `code` (case-insensitive, unique;
+  a taken code is `409 COUPON_CODE_TAKEN`). Manual coupons redeem like any other but never affect
+  milestones. The report counts them, with a `byKind` breakdown.
 - Discount = half-up `subtotal * x / 100`, capped at subtotal. Checkout validation order: cart →
   empty → stock → coupon.
 
