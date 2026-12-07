@@ -29,10 +29,10 @@ whole transaction rolls back.
 
 | # | Invariant | Service enforcement | Database backstop |
 | - | --------- | ------------------- | ----------------- |
-| I1 | Inventory never goes negative. Sold quantity never exceeds stock. | `checkout` re-checks every line against stock inside `BEGIN IMMEDIATE`, then decrements with `UPDATE … WHERE inventory >= ?` and asserts that exactly one row changed (`src/services/checkout.ts`) | `CHECK (inventory >= 0)` |
+| I1 | Inventory never goes negative. Sold quantity never exceeds stock. | `checkout` (`src/services/checkout.ts`) re-checks every line against stock inside a `store.write` unit of work (`BEGIN IMMEDIATE`), then calls `products.decrementInventory`, a conditional `UPDATE … WHERE inventory >= ?` in `src/db/repositories/products.ts`, and asserts it applied | `CHECK (inventory >= 0)` |
 | I2 | A cart produces at most one order. | Checked-out carts replay or conflict instead of re-ordering. Cart status is flipped in the same transaction | `UNIQUE (orders.cart_id)` |
 | I3 | Retrying a checkout never creates a second order or charges stock twice. | The cart is the idempotency key (Decision 2) | I2 |
-| I4 | A coupon is redeemed at most once. | Conditional claim `UPDATE coupons … WHERE code = ? AND redeemed_order_id IS NULL` (must change 1 row) | `UNIQUE (orders.coupon_code)`, `UNIQUE (coupons.redeemed_order_id)` |
+| I4 | A coupon is redeemed at most once. | `coupons.claim`, a conditional `UPDATE coupons … WHERE code = ? AND redeemed_order_id IS NULL` (`src/db/repositories/coupons.ts`), must report that it applied | `UNIQUE (orders.coupon_code)`, `UNIQUE (coupons.redeemed_order_id)` |
 | I5 | A failed checkout never consumes a coupon. | The claim happens inside the checkout transaction, so any failure rolls it back | Atomic transaction |
 | I6 | At most one coupon per milestone, and only for a reached milestone. | `generateCoupon` reads the order count and inserts in one immediate transaction (`src/services/coupons.ts`) | `UNIQUE (coupons.milestone)` |
 | I7 | `0 ≤ discount ≤ subtotal` and `total = subtotal − discount`, in integer cents. | `percentDiscount` caps at the amount. A runtime `invariant()` check in checkout | `CHECK` constraints on `orders` |
@@ -76,8 +76,9 @@ critical section is a race.
 3. SQLite (better-sqlite3) with optimistic concurrency (version columns and retries).
 4. SQLite with pessimistic, lock-first transactions (`BEGIN IMMEDIATE`) and conditional updates.
 
-**Choice:** Option 4. Every multi-row state change goes through `writeTransaction()`
-(`src/db/tx.ts`), which takes SQLite's write lock before the first read. better-sqlite3's
+**Choice:** Option 4. Every multi-row state change runs as a `store.write(...)` unit of work
+(`DataStore`, backed by `writeTransaction()` in `src/db/tx.ts`), which takes SQLite's write lock
+before the first read. better-sqlite3's
 synchronous API means a transaction cannot be interleaved with other JavaScript in the same
 process.
 
@@ -281,6 +282,51 @@ generate the spec. Four further guards keep the documentation honest:
 - Swagger UI adds a runtime dependency. Its bundled analytics install script (`@scarf/scarf`) is
   denied in `package.json`.
 
+### Decision: Layered architecture with a repository-based data store
+
+**Context:** The first implementation had services issuing SQL directly. That mixed business
+rules with storage details, made the services depend on the SQLite driver, and meant a reviewer
+had to read SQL to follow a business rule. Keeping persistence behind its own layer also
+contains the cost of the Postgres move discussed in §8.
+
+**Options considered:**
+1. Keep SQL in the services. Fewest files, but business rules and storage stay entangled.
+2. Adopt an ORM (Prisma, TypeORM) or query builder (Drizzle, Kysely). Typed queries, but it adds a
+   dependency and abstractions on top of a very small schema. Most ORMs are async, which conflicts
+   with better-sqlite3's synchronous transactions, and those transactions are what make the
+   concurrency story simple.
+3. Use hand-written repositories over the driver, behind a `DataStore` interface that also owns
+   the transaction boundaries (a unit of work).
+
+**Choice:** Option 3. The layers are routes → services → `DataStore` (`src/db/store.ts`) →
+repositories (`src/db/repositories/*.ts`) → better-sqlite3.
+- Repositories hold all SQL as statements prepared once, and return typed camelCase records
+  (`src/db/records.ts`), never rows.
+- The race-critical writes are explicit repository operations that report whether they applied:
+  `products.decrementInventory` and `coupons.claim`.
+- Services decide *what* must be atomic (`store.write(() => …)`, `store.read(() => …)`) and
+  contain the business rules, but no SQL and no driver types.
+- The driver layer raises its own `DatabaseBusyError`. The HTTP layer maps it to
+  `503 SERVICE_BUSY`, so `src/db` doesn't depend on the API's error model.
+- `test/architecture.test.ts` enforces the rules: SQL only in `src/db`, services import only
+  the `DataStore` and record *types*, routes import only the `DataStore` type, and `src/db`
+  imports nothing from the layers above it.
+
+**Why:** Each business rule now reads as domain code. Checkout reads as "check stock, price,
+apply coupon, insert order, take stock, claim coupon, close cart". The guarantees still live
+where they must, in one transaction plus conditional writes plus constraints. Repositories can be
+tested on their own (`test/repositories.test.ts`), and the layering is checked by a test rather
+than by convention.
+
+**Consequences:**
+- There are more files, and simple reads go through one extra hop.
+- The `DataStore` interface is synchronous because the current driver is. A Postgres
+  implementation (§8) would need an async interface, and `store.write` would become an async
+  unit of work. That changes service signatures, but not the business rules or the repository
+  boundaries.
+- Transaction scope is still decided in the service layer. That's deliberate, because atomicity
+  is a business requirement here, not a storage detail.
+
 ### Decision: Database constraints as a second line of defence
 
 **Context:** The service logic is the primary guard, but a guard that only exists in application
@@ -401,10 +447,12 @@ The full catalogue is in [`docs/API.md`](./docs/API.md#error-format) and
 - Atomic, idempotent checkout with an optional coupon. Order line snapshots.
 - Admin: coupon generation, coupon list, order list, product price/stock update, sales report.
 - Database constraints for every core invariant. Concurrency-safe migrations.
-- 85 tests: unit (money), schema constraints, per-feature HTTP tests, report reconciliation,
-  concurrency and retry (HTTP and multi-connection), lock contention, and OpenAPI (spec validity,
-  staleness, routing, and contract-checker behaviour). Every HTTP response in the suite is also
-  checked against the OpenAPI contract.
+- Layered architecture: routes → services → `DataStore` → repositories → driver. No SQL in
+  services, enforced by an architecture test.
+- 96 tests: unit (money), schema constraints, repositories, per-feature HTTP tests, report
+  reconciliation, concurrency and retry (HTTP and multi-connection), lock contention, OpenAPI
+  (spec validity, staleness, routing, and contract-checker behaviour), and architecture rules.
+  Every HTTP response in the suite is also checked against the OpenAPI contract.
 - OpenAPI 3.1 specification generated from the Zod schemas: served at `/openapi.json` with
   Swagger UI at `/docs`, and committed as `docs/openapi.json`.
 - API guide (`docs/API.md`) and an executable walkthrough (`scripts/demo.sh`).
@@ -427,6 +475,11 @@ The full catalogue is in [`docs/API.md`](./docs/API.md#error-format) and
 | Tax, shipping, multi-currency | Not in scope. `currency` is already in responses |
 
 ## 8. Multiple instances and production scale
+
+**Where the change lands.** All SQL sits in `src/db/repositories`, so a Postgres move means
+rewriting those five repositories and `createDataStore`, plus making the `DataStore` interface
+async (see the layered-architecture decision). The business rules in `src/services` keep their
+shape.
 
 **What already holds with several instances today.** Everything correctness-related lives in the
 database transaction, not in process memory. Several app processes on **one host** sharing the
@@ -477,6 +530,11 @@ Where I corrected, rejected or redirected the AI's output:
 - **Stack redirected.** The first scaffold was plain JavaScript on the locally installed Node
   26.8.2. I redirected it to TypeScript (strict) and to the Node LTS line. 26.8.2 predated Node
   26's LTS promotion, so the project now targets 26.14.0 "Lithium" (`.nvmrc`, `engines`).
+- **Architecture redirected.** The assistant's first implementation had services issuing SQL
+  directly through the driver. I required a separate database layer with no queries in the
+  service layer. That produced the repository-based `DataStore`, a driver-level
+  `DatabaseBusyError` in place of HTTP errors inside `src/db`, and an architecture test so the
+  rule can't erode (see the layered-architecture decision).
 - **Commit hygiene.** I required every commit to be authored as me, with no AI co-author trailers.
 - **Bugs that the tests caught in AI-written code.** The migration runner's first version
   checked applied migrations outside a lock, so concurrent instances would race. The
