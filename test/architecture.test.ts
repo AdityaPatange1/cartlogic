@@ -3,12 +3,15 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Enforces the layering: routes → services → DataStore (src/db) → SQLite driver.
+ * Enforces the layering: routes → services → DataStore (src/db) → SQLite driver, with the domain
+ * models (src/models) as a shared, type-only vocabulary underneath both services and src/db.
  *
  * - SQL and the driver live only in src/db.
- * - Services see persistence only through the DataStore interface and record types (type-only).
+ * - Services see persistence only through the DataStore interface (type-only).
  * - Routes never touch persistence except to receive the DataStore type.
  * - src/db does not depend on the layers above it (services, routes, API schemas, HTTP errors).
+ * - Models are a type-only leaf: one model (exported interface) per file, no runtime code, no
+ *   imports from outside src/models. Everyone else imports them as types.
  */
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -57,11 +60,10 @@ describe('architecture', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('lets services reach persistence only through the DataStore interface and record types', () => {
-    const allowed = new Set(['src/db/store.ts', 'src/db/records.ts']);
+  it('lets services reach persistence only through the DataStore interface', () => {
     const violations = layer('services').flatMap((f) =>
       importsOf(f)
-        .filter((i) => i.target.startsWith('src/db/') && !(allowed.has(i.target) && i.typeOnly))
+        .filter((i) => i.target.startsWith('src/db/') && !(i.target === 'src/db/store.ts' && i.typeOnly))
         .map((i) => `${rel(f)} imports ${i.target}${i.typeOnly ? ' (type)' : ''}`),
     );
     expect(violations).toEqual([]);
@@ -83,6 +85,35 @@ describe('architecture', () => {
         .filter((i) => upper.some((u) => i.target.startsWith(u)))
         .map((i) => `${rel(f)} imports ${i.target}`),
     );
+    expect(violations).toEqual([]);
+  });
+
+  it('keeps models a type-only leaf with exactly one model per file', () => {
+    const violations = layer('models').flatMap((f) => {
+      const problems: string[] = [];
+      const src = code(f);
+      for (const i of importsOf(f)) {
+        if (!i.target.startsWith('src/models/')) problems.push(`imports ${i.target}`);
+        if (!i.typeOnly) problems.push(`has a non-type import/export of ${i.target}`);
+      }
+      if (/^\s*export\s+(const|let|var|function|class|enum|default)\b/m.test(src)) problems.push('contains runtime code');
+      const interfaces = src.match(/^\s*export\s+interface\s+\w+/gm) ?? [];
+      if (path.basename(f) !== 'index.ts' && interfaces.length !== 1) {
+        problems.push(`exports ${interfaces.length} interfaces, expected exactly 1`);
+      }
+      return problems.map((p) => `${rel(f)} ${p}`);
+    });
+    expect(violations).toEqual([]);
+  });
+
+  it('imports models as types only, everywhere', () => {
+    const violations = filesUnder(SRC)
+      .filter((f) => !rel(f).startsWith('src/models/'))
+      .flatMap((f) =>
+        importsOf(f)
+          .filter((i) => i.target.startsWith('src/models/') && !i.typeOnly)
+          .map((i) => `${rel(f)} imports ${i.target}`),
+      );
     expect(violations).toEqual([]);
   });
 
