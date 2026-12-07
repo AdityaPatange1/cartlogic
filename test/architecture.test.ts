@@ -32,7 +32,7 @@ interface Import {
 
 function importsOf(file: string): Import[] {
   const source = fs.readFileSync(file, 'utf8');
-  return [...source.matchAll(/^(?:import|export)\s+(type\s+)?[^;]*?\sfrom\s+'([^']+)'/gms)].map(([, type, spec = '']) => ({
+  return [...source.matchAll(/^(?:import|export)\s+(type\s+)?[^;]*?\sfrom\s+(['"])([^'"]+)\2/gms)].map(([, type, , spec = '']) => ({
     target: spec.startsWith('.') ? path.relative(ROOT, path.resolve(path.dirname(file), spec)) : spec,
     typeOnly: Boolean(type),
   }));
