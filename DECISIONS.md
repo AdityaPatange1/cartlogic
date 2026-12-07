@@ -27,38 +27,183 @@ Each invariant is enforced in two places: the service code inside a write transa
 database constraint underneath it. If the code ever got one wrong, SQLite rejects the write and the
 whole transaction rolls back.
 
-| # | Invariant | Service enforcement | Database backstop |
-| - | --------- | ------------------- | ----------------- |
-| I1 | Inventory never goes negative. Sold quantity never exceeds stock. | `checkout` (`src/services/checkout.ts`) re-checks every line against stock inside a `store.write` unit of work (`BEGIN IMMEDIATE`), then calls `products.decrementInventory`, a conditional `UPDATE … WHERE inventory >= ?` in `src/db/repositories/products.ts`, and asserts it applied | `CHECK (inventory >= 0)` |
-| I2 | A cart produces at most one order. | Checked-out carts replay or conflict instead of re-ordering. Cart status is flipped in the same transaction | `UNIQUE (orders.cart_id)` |
-| I3 | Retrying a checkout never creates a second order or charges stock twice. | The cart is the idempotency key (Decision 2) | I2 |
-| I4 | A coupon is redeemed at most once. | `coupons.claim`, a conditional `UPDATE coupons … WHERE code = ? AND redeemed_order_id IS NULL` (`src/db/repositories/coupons.ts`), must report that it applied | `UNIQUE (orders.coupon_code)`, `UNIQUE (coupons.redeemed_order_id)` |
-| I5 | A failed checkout never consumes a coupon. | The claim happens inside the checkout transaction, so any failure rolls it back | Atomic transaction |
-| I6 | At most one coupon per milestone, and only for a reached milestone. | `generateCoupon` reads the order count and inserts in one immediate transaction (`src/services/coupons.ts`) | `UNIQUE (coupons.milestone)` |
-| I7 | `0 ≤ discount ≤ subtotal` and `total = subtotal − discount`, in integer cents. | `percentDiscount` caps at the amount. A runtime `invariant()` check in checkout | `CHECK` constraints on `orders` |
-| I8 | An order explains itself forever: names, unit prices, quantities, line totals, coupon and percent. | `order_items` is written once at checkout. Order views never read current product data | `CHECK (line_total_cents = unit_price_cents * quantity)` |
-| I9 | The report reconciles with persisted orders and coupons, and reading it never writes. | One read transaction, SELECT-only. It self-checks Σ lines = Σ subtotals and gross − discounts = net (`src/services/reports.ts`) | n/a |
+### I1. Inventory never goes negative
+
+**Invariant:** Sold quantity never exceeds stock.
+
+**Enforced by:** `checkout` (`src/services/checkout.ts`) re-checks every line against stock inside a
+`store.write` unit of work (`BEGIN IMMEDIATE`), then calls `products.decrementInventory`, a
+conditional `UPDATE … WHERE inventory >= ?` in `src/db/repositories/products.ts`, and asserts that
+it applied.
+
+**Database backstop:** `CHECK (inventory >= 0)`.
+
+### I2. A cart produces at most one order
+
+**Enforced by:** Checked-out carts replay or conflict instead of re-ordering. The cart's status is
+flipped in the same transaction that creates the order.
+
+**Database backstop:** `UNIQUE (orders.cart_id)`.
+
+### I3. Retrying a checkout never creates a second order or charges stock twice
+
+**Enforced by:** The cart is the idempotency key (see "The cart is the idempotency key for
+checkout").
+
+**Database backstop:** I2.
+
+### I4. A coupon is redeemed at most once
+
+**Enforced by:** `coupons.claim`, a conditional `UPDATE coupons … WHERE code = ? AND
+redeemed_order_id IS NULL` (`src/db/repositories/coupons.ts`), which must report that it applied.
+
+**Database backstop:** `UNIQUE (orders.coupon_code)` and `UNIQUE (coupons.redeemed_order_id)`.
+
+### I5. A failed checkout never consumes a coupon
+
+**Enforced by:** The claim happens inside the checkout transaction, so any failure rolls it back.
+
+**Database backstop:** The transaction is atomic.
+
+### I6. At most one coupon per milestone, and only for a reached milestone
+
+**Enforced by:** `generateCoupon` reads the order count and inserts the coupon in one immediate
+transaction (`src/services/coupons.ts`).
+
+**Database backstop:** `UNIQUE (coupons.milestone)`.
+
+### I7. Money adds up
+
+**Invariant:** `0 ≤ discount ≤ subtotal` and `total = subtotal − discount`, in integer cents.
+
+**Enforced by:** `percentDiscount` caps the discount at the amount, and checkout asserts the
+totals with a runtime `invariant()`.
+
+**Database backstop:** `CHECK` constraints on `orders`.
+
+### I8. An order explains itself forever
+
+**Invariant:** Names, unit prices, quantities, line totals, coupon and percent are all on the order.
+
+**Enforced by:** `order_items` is written once, at checkout. Order views never read current product
+data.
+
+**Database backstop:** `CHECK (line_total_cents = unit_price_cents * quantity)`.
+
+### I9. The report reconciles, and reading it never writes
+
+**Invariant:** Report figures match the persisted orders and coupons.
+
+**Enforced by:** One read transaction, SELECT-only. It self-checks Σ lines = Σ subtotals and
+gross − discounts = net (`src/services/reports.ts`).
+
+**Database backstop:** None needed; the report only reads.
 
 ## 2. Ambiguities and chosen semantics
 
-| Question the brief leaves open | Chosen semantics | Why |
-| ------------------------------- | ---------------- | --- |
-| Price changes between add-to-cart and checkout | Checkout charges the **current** price. The cart view always shows live prices, so what the customer last saw is what they pay. Orders snapshot the charged price | My product call (see Decision 3) |
-| Stock drops between add-to-cart and checkout | Carts don't reserve stock. Checkout re-validates and rejects the **whole** checkout with `409 INSUFFICIENT_INVENTORY`, listing every short line. No partial fulfilment. Cart view flags `inStock: false` | All-or-nothing is easier to reason about. The client can fix quantities and retry |
-| Adding a product already in the cart | `409 ITEM_ALREADY_IN_CART`. `PATCH` sets absolute quantities | Incrementing would make a retried add silently double the quantity |
-| Which orders count toward milestones? | **Every** successfully placed order, including ones that used a coupon | Literal reading of "every nth successfully placed order" |
-| Several milestones reached before an admin asks | Only the **latest** reached milestone can be rewarded. Older unrewarded milestones are forfeited | My product call (see Decision 6) |
-| What is a milestone if `n` is changed later? | Milestone = `floor(orders / n) × n` with the current `n`. A coupon already issued for an equal or later milestone counts as rewarding it, so reconfiguring cannot mint coupons for past orders | Avoids surprise coupons after a config change |
-| Does a config change to `x` affect issued coupons? | No. `discount_percent` is snapshotted on the coupon | Issued coupons are promises |
-| Who may use a coupon? | Anyone holding the code (bearer coupon). One coupon per order. No stacking | The brief has no customer identity |
-| Coupon expiry | None | Not requested. Listed as deferred |
-| What is the discount applied to? | The order subtotal (sum of line totals at current prices) | Single, simple base. No tax or shipping exist |
-| Is 100% allowed? | Yes, `x` must be 1–100. A 100% coupon yields a total of 0, never negative | Matches "never negative". Free orders are legitimate |
-| Payment | No payment step. A successful checkout is payment success | My product call (see Decision 5) |
-| Retried checkout with a different coupon than the original | `409 CART_ALREADY_CHECKED_OUT` with the original `orderId` and `couponCode` | The client asked for something different from what happened, so a replay would mislead |
-| Viewing a checked-out cart | Allowed. `status: checked_out` and `orderId` link to the order | Lets a client that lost the checkout response discover the order |
-| Coupon code format and case | `SAVE{x}-XXXXXXXX` from an unambiguous alphabet. Input is case-insensitive | Easy to type and read aloud |
-| Quantity bounds | JSON integers 1–1000 per line. Numeric strings rejected | Catches typos, and keeps cent arithmetic far from overflow |
+Each question below is one the brief leaves open.
+
+### Price changes between add-to-cart and checkout
+
+**Chosen semantics:** Checkout charges the **current** price. The cart view always shows live
+prices, so what the customer last saw is what they pay. Orders snapshot the price charged.
+
+**Why:** My product call (see "Charge the current price at checkout").
+
+### Stock drops between add-to-cart and checkout
+
+**Chosen semantics:** Carts don't reserve stock. Checkout re-validates and rejects the **whole**
+checkout with `409 INSUFFICIENT_INVENTORY`, listing every short line. No partial fulfilment. The
+cart view flags `inStock: false`.
+
+**Why:** All-or-nothing is easier to reason about, and the client can fix quantities and retry.
+
+### Adding a product that's already in the cart
+
+**Chosen semantics:** `409 ITEM_ALREADY_IN_CART`. `PATCH` sets absolute quantities.
+
+**Why:** Incrementing would make a retried add silently double the quantity.
+
+### Which orders count toward milestones?
+
+**Chosen semantics:** **Every** successfully placed order, including ones that used a coupon.
+
+**Why:** The literal reading of "every nth successfully placed order".
+
+### Several milestones reached before an admin asks
+
+**Chosen semantics:** Only the **latest** reached milestone can be rewarded. Older unrewarded
+milestones are forfeited.
+
+**Why:** My product call (see "Coupons are admin-generated, for the latest milestone only").
+
+### What counts as a milestone if `n` changes later?
+
+**Chosen semantics:** Milestone = `floor(orders / n) × n` with the current `n`. A coupon already
+issued for an equal or later milestone counts as rewarding it.
+
+**Why:** Reconfiguring `n` can't mint coupons for past orders.
+
+### Does changing `x` affect coupons already issued?
+
+**Chosen semantics:** No. `discount_percent` is snapshotted on each coupon.
+
+**Why:** An issued coupon is a promise.
+
+### Who may use a coupon?
+
+**Chosen semantics:** Anyone holding the code (a bearer coupon). One coupon per order, no stacking.
+
+**Why:** The brief has no customer identity.
+
+### Coupon expiry
+
+**Chosen semantics:** None.
+
+**Why:** Not requested. Listed as deferred.
+
+### What the discount applies to
+
+**Chosen semantics:** The order subtotal (the sum of line totals at current prices).
+
+**Why:** A single, simple base. There's no tax or shipping.
+
+### Is 100% off allowed?
+
+**Chosen semantics:** Yes; `x` must be 1–100. A 100% coupon gives a total of 0, never negative.
+
+**Why:** Matches "never negative", and free orders are legitimate.
+
+### Payment
+
+**Chosen semantics:** No payment step. A successful checkout is payment success.
+
+**Why:** My product call (see "Redeem coupons inside the checkout transaction, with no payment
+step").
+
+### Retried checkout with a different coupon
+
+**Chosen semantics:** `409 CART_ALREADY_CHECKED_OUT`, with the original `orderId` and `couponCode`.
+
+**Why:** The client asked for something different from what happened, so a replay would mislead.
+
+### Viewing a checked-out cart
+
+**Chosen semantics:** Allowed. `status: checked_out` and `orderId` link to the order.
+
+**Why:** A client that lost the checkout response can still find its order.
+
+### Coupon code format and case
+
+**Chosen semantics:** `SAVE{x}-XXXXXXXX` from an unambiguous alphabet. Input is case-insensitive.
+
+**Why:** Easy to type and to read aloud.
+
+### Quantity bounds
+
+**Chosen semantics:** JSON integers from 1 to 1000 per line. Numeric strings are rejected.
+
+**Why:** Catches typos, and keeps cent arithmetic far from overflow.
 
 ## 3. Material design decisions
 
@@ -428,14 +573,19 @@ surface as 500s, which is correct because they indicate bugs, not client errors.
 
 ## 4. Transactions, concurrency and idempotency
 
-**Write path.** Each state-changing operation is one `BEGIN IMMEDIATE` transaction:
+**Write path.** Each state-changing operation is one `BEGIN IMMEDIATE` transaction, with these steps
+inside it:
 
-| Operation | Inside the transaction |
-| --------- | ---------------------- |
-| Add, update or remove a cart item | Cart open? → product exists? → quantity ≤ stock? → write line → touch cart |
-| Checkout | Cart exists → replay or conflict if checked out → non-empty → every line covered by stock → coupon exists and unused → compute totals → insert order and line snapshots → conditional stock decrements → conditional coupon claim → close cart |
-| Coupon generation | Count orders → latest milestone → already rewarded? → insert coupon |
-| Admin product update | Product exists → update |
+**Add, update or remove a cart item:** cart open? → product exists? → quantity ≤ stock? → write
+the line → touch the cart.
+
+**Checkout:** cart exists → replay or conflict if already checked out → not empty → stock covers
+every line → coupon exists and is unused → compute totals → insert the order and its line snapshot
+→ conditional stock decrements → conditional coupon claim → close the cart.
+
+**Coupon generation:** count orders → latest milestone → already rewarded? → insert the coupon.
+
+**Admin product update:** product exists → update.
 
 Because the write lock is taken before the first read, every check is done against state that
 cannot change until commit. Conditional updates (`WHERE inventory >= ?`,
@@ -450,16 +600,24 @@ need no transaction.
 writers queue for the lock. If the wait expires, the client gets `503 SERVICE_BUSY` with
 `Retry-After: 1`, and retrying is safe because of the idempotency rules below.
 
-**Idempotency, operation by operation:**
+**Idempotency, operation by operation.**
 
-| Operation | Retry behaviour |
-| --------- | --------------- |
-| `POST /carts/:id/checkout` | Same coupon: replays the original order (`200`, `Idempotent-Replayed: true`). Different coupon: `409`. After a failure: re-evaluated |
-| `POST /carts/:id/items` | A duplicate add is `409 ITEM_ALREADY_IN_CART` (with the current quantity). Never doubles |
-| `PATCH /carts/:id/items/:pid` | Sets an absolute quantity, so it is naturally idempotent |
-| `DELETE /carts/:id/items/:pid` | Second call returns `404 CART_ITEM_NOT_FOUND`. State is the same either way |
-| `POST /admin/coupons` | Second call returns `409 MILESTONE_ALREADY_REWARDED` with the existing code |
-| `GET /admin/report` | Read-only. A test asserts `total_changes()` is unchanged |
+**`POST /carts/:id/checkout`:** With the same coupon, the original order is replayed (`200`,
+`Idempotent-Replayed: true`). With a different coupon, `409`. After a failure, the retry is
+evaluated from scratch.
+
+**`POST /carts/:id/items`:** A duplicate add is `409 ITEM_ALREADY_IN_CART` (with the current
+quantity). It never doubles.
+
+**`PATCH /carts/:id/items/:pid`:** Sets an absolute quantity, so it's naturally idempotent.
+
+**`DELETE /carts/:id/items/:pid`:** A second call returns `404 CART_ITEM_NOT_FOUND`. The state is
+the same either way.
+
+**`POST /admin/coupons`:** A second call returns `409 MILESTONE_ALREADY_REWARDED` with the existing
+code.
+
+**`GET /admin/report`:** Read-only. A test asserts `total_changes()` is unchanged.
 
 **How this is tested** (`test/concurrency.test.ts`):
 
@@ -525,7 +683,7 @@ The full catalogue is in [`docs/API.md`](./docs/API.md#error-format) and
 
 ## 7. Implemented vs deferred
 
-**Implemented**
+### Implemented
 
 - Products with seed data: six products, one with 3 units.
 - Carts: create, view with live prices and totals, add, change quantity, remove. Strict
@@ -546,22 +704,63 @@ The full catalogue is in [`docs/API.md`](./docs/API.md#error-format) and
   Swagger UI at `/docs`, and committed as `docs/openapi.json`.
 - API guide (`docs/API.md`) and an executable walkthrough (`scripts/demo.sh`).
 
-**Deliberately deferred**
+### Deliberately deferred
 
-| Deferred | Why it's safe to defer / what it would take |
-| -------- | ------------------------------------------- |
-| Authentication and authorisation for `/admin` | Out of scope per the brief. The router boundary is the insertion point |
-| Customer identity. Coupons bound to a customer | No users in the brief. Coupons are bearer codes |
-| Opt-in price guard (`expectedTotalCents` → `409 PRICE_CHANGED`) | See Decision 3. Additive and non-breaking |
-| Inventory reservations and cart expiry/cleanup | See Decision 4 |
-| Payments, pending/failed order states, cancellations and refunds | Refunds would need report adjustments and stock restoration. See §8 |
-| Coupon expiry, stacking, minimum order value | Not requested |
-| Generic `Idempotency-Key` for all POSTs | The cart covers checkout. A duplicate `POST /carts` only creates an empty cart |
-| Pagination for admin lists | Fine at exercise scale |
-| Generated API clients / SDKs | The OpenAPI document makes this a tooling step (for example `openapi-typescript`) |
-| Response validation in production | Contract checks run in tests only. In production they'd cost latency for bugs the tests already catch |
-| Observability: structured logs, metrics, tracing; rate limiting | Production hardening |
-| Tax, shipping, multi-currency | Not in scope. `currency` is already in responses |
+#### Authentication and authorisation for `/admin`
+
+**Why it's safe to defer:** Out of scope per the brief.
+
+**What it would take:** Auth middleware on the `/admin` router, which is already the boundary.
+
+#### Customer identity, and coupons bound to a customer
+
+**Why it's safe to defer:** The brief has no users, so coupons are bearer codes.
+
+#### Opt-in price guard (`expectedTotalCents` → `409 PRICE_CHANGED`)
+
+**Why it's safe to defer:** See "Charge the current price at checkout".
+
+**What it would take:** An optional checkout field. Additive and non-breaking.
+
+#### Inventory reservations, and cart expiry and cleanup
+
+**Why it's safe to defer:** See "Validate stock at add time, but never reserve it before checkout".
+
+#### Payments, pending and failed order states, cancellations and refunds
+
+**What it would take:** Refunds would need report adjustments and stock restoration. See §8 for the
+payment flow.
+
+#### Coupon expiry, stacking and minimum order value
+
+**Why it's safe to defer:** Not requested.
+
+#### A generic `Idempotency-Key` for every POST
+
+**Why it's safe to defer:** The cart covers checkout, and a duplicate `POST /carts` only creates an
+empty cart.
+
+#### Pagination for admin lists
+
+**Why it's safe to defer:** Fine at exercise scale.
+
+#### Generated API clients and SDKs
+
+**What it would take:** A tooling step on top of the OpenAPI document (for example
+`openapi-typescript`).
+
+#### Response validation in production
+
+**Why it's safe to defer:** Contract checks run in tests. In production they'd add latency to catch
+bugs the tests already catch.
+
+#### Observability (structured logs, metrics, tracing) and rate limiting
+
+**What it would take:** Standard production hardening.
+
+#### Tax, shipping and multiple currencies
+
+**Why it's safe to defer:** Not in scope. Responses already carry `currency`.
 
 ## 8. Multiple instances and production scale
 
@@ -577,27 +776,61 @@ concurrently at startup.
 
 **What breaks or doesn't scale.** SQLite WAL needs shared memory, so all instances must share one
 host's filesystem. Network filesystems are unsafe. There is also exactly one writer at a time.
-Beyond a single host I would move to PostgreSQL:
+Beyond a single host I would move to PostgreSQL, designed like this:
 
-| Concern | PostgreSQL design |
-| ------- | ----------------- |
-| Stock | `UPDATE products SET inventory = inventory - $q WHERE id = $id AND inventory >= $q RETURNING inventory`, which is atomic per row with no explicit lock. For multi-line carts, update rows in a deterministic order (by `product_id`) to avoid deadlocks. `CHECK (inventory >= 0)` stays |
-| One order per cart | `UNIQUE (cart_id)` plus `SELECT … FOR UPDATE` on the cart row, so concurrent checkouts queue on that cart only rather than on the whole database |
-| Coupon claim | The same conditional `UPDATE … WHERE redeemed_order_id IS NULL RETURNING`, plus the unique constraints |
-| Coupon generation | `UNIQUE (milestone)` plus either a transaction-scoped advisory lock or `INSERT … ON CONFLICT DO NOTHING`. The count read runs in the same transaction |
-| Order numbering | Sequences have gaps on rollback, so milestones would keep being derived from `COUNT(*)` of placed orders (as today), or from a counter row updated in the checkout transaction |
-| Reports | `REPEATABLE READ` snapshot. At scale, incrementally maintained aggregates or a read replica |
-| Contention | Row-level locks mean checkouts for different products no longer serialise. Hot products still serialise, which is correct |
+### PostgreSQL: stock
 
-**With a real payment provider**, the single transaction splits into a short saga:
-(1) in one transaction, create a `pending` order, decrement stock, claim the coupon, and write an
-outbox row; (2) authorise payment **outside** any DB transaction, with an idempotency key toward
-the provider derived from the order id; (3) mark the order `placed`, or `failed` and in the same
-transaction release stock and unclaim the coupon. A sweeper expires stale `pending` orders.
-Reports count only `placed` orders. A client-supplied `Idempotency-Key` would then also cover
-retries that span the payment call.
+**PostgreSQL design:** `UPDATE products SET inventory = inventory - $q WHERE id = $id AND inventory
+>= $q RETURNING inventory`, which is atomic per row with no explicit lock. For multi-line carts,
+update rows in a fixed order (by `product_id`) to avoid deadlocks. `CHECK (inventory >= 0)` stays.
 
-**Operationally:** per-instance health checks already verify the database. I'd add metrics for
+### PostgreSQL: one order per cart
+
+**PostgreSQL design:** `UNIQUE (cart_id)` plus `SELECT … FOR UPDATE` on the cart row, so concurrent
+checkouts queue on that cart only rather than on the whole database.
+
+### PostgreSQL: coupon claim
+
+**PostgreSQL design:** The same conditional `UPDATE … WHERE redeemed_order_id IS NULL RETURNING`,
+plus the unique constraints.
+
+### PostgreSQL: coupon generation
+
+**PostgreSQL design:** `UNIQUE (milestone)` plus either a transaction-scoped advisory lock or
+`INSERT … ON CONFLICT DO NOTHING`. The count is read in the same transaction.
+
+### PostgreSQL: order numbering
+
+**PostgreSQL design:** Sequences have gaps on rollback, so milestones would keep being derived from
+`COUNT(*)` of placed orders (as today), or from a counter row updated in the checkout transaction.
+
+### PostgreSQL: reports
+
+**PostgreSQL design:** A `REPEATABLE READ` snapshot. At scale, incrementally maintained aggregates
+or a read replica.
+
+### PostgreSQL: contention
+
+**PostgreSQL design:** Row-level locks mean checkouts for different products no longer queue behind
+each other. Hot products still serialise, which is correct.
+
+### With a real payment provider
+
+The single transaction splits into a short saga:
+
+1. In one transaction, create a `pending` order, decrement stock, claim the coupon, and write an
+   outbox row.
+2. Authorise payment **outside** any database transaction, with an idempotency key for the
+   provider derived from the order id.
+3. Mark the order `placed`. Or mark it `failed` and, in the same transaction, release the stock and
+   unclaim the coupon.
+
+A sweeper expires stale `pending` orders, and reports count only `placed` orders. A
+client-supplied `Idempotency-Key` would then also cover retries that span the payment call.
+
+### Operations
+
+Per-instance health checks already verify the database. I'd add metrics for
 lock-wait time, `SERVICE_BUSY` rate, checkout latency, and checkout failures by code.
 
 ## 9. How AI tools were used
@@ -612,8 +845,8 @@ Where I corrected, rejected or redirected the AI's output:
 - **Product semantics, recommendations overruled.** Before implementation, the assistant laid out
   options for the open questions with its recommendations. I rejected two of them. For price
   drift it recommended reject-and-re-confirm (`PRICE_CHANGED`); I chose to charge the current price
-  (Decision 3). For the coupon backlog it recommended one coupon per request for the oldest
-  unrewarded milestone; I chose latest-milestone-only, with older milestones forfeited (Decision 6).
+  (see "Charge the current price at checkout"). For the coupon backlog it recommended one coupon per request for the oldest
+  unrewarded milestone; I chose latest-milestone-only, with older milestones forfeited (see "Coupons are admin-generated, for the latest milestone only").
   I accepted its recommendations to have no payment step and to count every order toward
   milestones.
 - **Stack redirected.** The first scaffold was plain JavaScript on the locally installed Node
@@ -642,7 +875,7 @@ Where I corrected, rejected or redirected the AI's output:
    worker connections, then asserts invariants I1–I9 and report reconciliation after each run.
    This catches classes of race that hand-written scenarios miss.
 2. **Price guard.** Add the optional `expectedTotalCents` on checkout to close the main UX gap in
-   Decision 3.
+   "Charge the current price at checkout".
 3. **Load and lock behaviour.** Run a short `autocannon` test of checkout under contention to
    measure lock wait times and the `SERVICE_BUSY` rate at the 5 s busy timeout, and decide whether
    the timeout or the transaction scope needs tuning.
