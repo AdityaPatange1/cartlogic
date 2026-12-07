@@ -24,13 +24,14 @@ solution over broad feature coverage, and record what was deferred in `DECISIONS
 npm install            # install deps (builds better-sqlite3 natively)
 npm run dev            # run src/*.ts directly with hot reload (node --watch + native type stripping)
 npm run typecheck      # tsc --noEmit over src, test and vitest config
+npm run lint           # JSDoc lint: every element documented, @param names match
 npm run openapi        # regenerate docs/openapi.json (tests fail if it is stale)
 npm run build          # tsc -p tsconfig.build.json → dist/
 npm start              # run compiled dist/server.js
 npm test               # run the test suite once
 npm run test:watch     # vitest in watch mode
 npm run test:coverage  # coverage report (v8)
-npm run check          # typecheck + build + test (run before committing or pushing)
+npm run check          # typecheck + lint + build + test (run before committing or pushing)
 ```
 
 Configuration comes from environment variables. See `.env.example`. A local `.env` is loaded
@@ -104,6 +105,25 @@ handlers stay thin: parse and validate, call the service, respond.
   (`decrementInventory`, `claim`, `markCheckedOut`). Keep check-and-write in a single statement.
 Throw `AppError` for client-facing failures. New codes go in `ERROR_STATUS`, in `ERROR_DOCS`
 (`src/api/openapi.ts`, which the compiler enforces), and in `docs/API.md`.
+
+## Code documentation (JSDoc)
+
+Every element in `src/`, `scripts/` and the test helpers carries JSDoc, enforced by `npm run lint`
+(oxlint with eslint-plugin-jsdoc). This covers functions, arrow functions assigned to variables,
+classes, methods, class properties, interfaces and their members, type aliases, exported
+constants, and function-valued properties of returned objects (repository methods, DataStore).
+Style:
+
+- Start with a one-sentence summary. Then, for anything non-obvious, a paragraph on *why* and on
+  the invariants involved (see `src/services/checkout.ts` for the reference level of detail).
+- `@param name - description` for every parameter, including destructured option fields
+  (`@param options.optional - …`). Use `@returns` for every non-void return.
+- `@throws` for every failure a caller can observe. For services, list each `AppError` code with
+  its HTTP status, plus `DatabaseBusyError` for write units of work.
+- Add `@example` for helpers whose behaviour is easiest to show (money, normalisation, replays).
+- No `{types}` in JSDoc (TypeScript has them) and no `@module` (use a plain file-overview comment).
+- Service functions name the endpoint they serve, e.g. `` (`POST /carts/:cartId/checkout`) ``.
+- Keep comments true. When behaviour changes, update the JSDoc in the same commit.
 
 ## API contract (OpenAPI)
 
@@ -215,7 +235,7 @@ Every change should keep these true. Tests should try to break them.
   checkouts concurrently with `Promise.all` for a product with limited stock, retry a checkout with
   the same cart, or race two checkouts that use the same coupon. Then assert the
   invariants (stock, order count, coupon redemptions), not only status codes.
-- Run `npm run check` before every commit. Do not commit with type errors, a failing build or failing tests.
+- Run `npm run check` before every commit. Do not commit with type errors, lint errors, a failing build or failing tests.
 
 ## Deliverables checklist
 

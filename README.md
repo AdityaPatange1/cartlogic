@@ -63,6 +63,7 @@ drives competing checkouts from worker threads, each with its own connection.
 | Build           | `tsc` → `dist/`                          | Production runs plain compiled JavaScript. Relative `.ts` imports are rewritten to `.js` |
 | API contract    | Zod 4 + `@asteasolutions/zod-to-openapi` | One schema per body validates requests, types responses and generates the OpenAPI 3.1 spec |
 | API docs UI     | `swagger-ui-express`                     | Interactive documentation at `/docs` |
+| Code docs lint  | `oxlint` + `eslint-plugin-jsdoc`         | Every function, method, interface, member and exported constant needs JSDoc with matching `@param`/`@returns` |
 | Tests           | Vitest + Supertest                       | Fast ESM-native runner. HTTP-level assertions without opening a port |
 
 ## Prerequisites
@@ -128,11 +129,12 @@ Numeric values must be positive integers. The process refuses to start if they a
 | `npm run build`         | Type-check and compile `src/` to `dist/` (cleans `dist/` first) |
 | `npm start`             | Start the compiled server (`dist/server.js`). Run `npm run build` first |
 | `npm run typecheck`     | Type-check sources and tests without emitting |
+| `npm run lint`          | JSDoc lint (oxlint + eslint-plugin-jsdoc) over `src`, `scripts` and test helpers |
 | `npm run openapi`       | Regenerate `docs/openapi.json` from the schemas. Tests fail if it is stale |
 | `npm test`              | Run the full test suite once |
 | `npm run test:watch`    | Run Vitest in watch mode |
 | `npm run test:coverage` | Run tests with a V8 coverage report (`coverage/`) |
-| `npm run check`         | Typecheck, build and test, the full pre-push gate |
+| `npm run check`         | Typecheck, lint, build and test, the full pre-push gate |
 
 ## Project structure
 
@@ -365,7 +367,11 @@ listed with reasons in [`DECISIONS.md` §7](./DECISIONS.md#7-implemented-vs-defe
 
 - Work on `main` in small, focused commits using
   [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `test:`, `docs:`, `chore:`).
-- Run `npm run check` (typecheck + build + tests) before committing.
+- Run `npm run check` (typecheck + JSDoc lint + build + tests) before committing.
+- Document every new function, method, interface, member and exported constant with JSDoc:
+  a summary, `@param name - …` for each parameter, `@returns`, and `@throws` for each error,
+  including `AppError` codes with their status. No types in JSDoc, since TypeScript provides them.
+  `npm run lint` enforces this.
 - See [`CLAUDE.md`](./CLAUDE.md) / [`AGENTS.md`](./AGENTS.md) for project conventions (money,
   transactions, idempotency, error codes).
 

@@ -16,11 +16,12 @@ volume.
 npm install
 npm run dev            # hot-reloading dev server running src/*.ts directly, http://localhost:3000
 npm run typecheck      # tsc --noEmit
+npm run lint           # JSDoc lint: every element documented, @param names match
 npm run openapi        # regenerate docs/openapi.json (tests fail if it is stale)
 npm run build          # compile src/ → dist/
 npm start              # run dist/server.js
 npm test               # vitest run
-npm run check          # typecheck + build + test (must pass before every commit)
+npm run check          # typecheck + lint + build + test (must pass before every commit)
 ```
 
 Use Node.js 26 LTS (`nvm use` reads `.nvmrc`). Config is read from env vars (`PORT`, `DATABASE_PATH`, `COUPON_NTH_ORDER`, `COUPON_DISCOUNT_PERCENT`).
@@ -75,10 +76,13 @@ be rewarded.
 10. **Migrations are append-only.** Add a new numbered file and never modify an applied one.
 11. **Tests must include concurrent or repeated operations** (for example `Promise.all` checkouts,
    retried idempotent requests, coupon races) and assert invariants, not just status codes.
-12. **The OpenAPI spec is the contract.** Every endpoint's request and response schemas live in
+12. **Document every element with JSDoc.** Give each function, method, interface, member and
+    exported constant a summary, `@param name - …`, `@returns` and `@throws` (AppError codes with
+    statuses). `npm run lint` enforces it. See CLAUDE.md → "Code documentation" for the style.
+13. **The OpenAPI spec is the contract.** Every endpoint's request and response schemas live in
     `src/api/` and are registered in `src/api/openapi.ts` with every error code it can return. Tests
     check every response against it. After API changes, run `npm run openapi` and commit the result.
-13. Record design choices, ambiguities and deferrals in `DECISIONS.md`. Keep the README API docs in
+14. Record design choices, ambiguities and deferrals in `DECISIONS.md`. Keep the README API docs in
     sync with the routes.
 
 ## Git
